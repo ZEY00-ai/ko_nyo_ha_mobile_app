@@ -1,0 +1,23 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "KoNyoHa - Pengunjung (Default)",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main_pengunjung.dart"
+    },
+    {
+      "name": "KoNyoHa - Main App",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart"
+    },
+    {
+      "name": "KoNyoHa - Staff",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main_staff.dart"
+    }
+  ]
+}

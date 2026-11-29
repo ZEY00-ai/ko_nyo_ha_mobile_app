@@ -3,17 +3,29 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'app.dart';
+import 'core/config/app_mode.dart';
+import 'core/constants/supabase_constants.dart';
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  await dotenv.load(fileName: '.env');
+  String supabaseUrl = SupabaseConstants.supabaseUrl;
+  String supabaseAnonKey = SupabaseConstants.supabaseAnonKey;
 
-  final supabaseUrl = dotenv.env['SUPABASE_URL']?.trim() ?? '';
-  final supabaseAnonKey = dotenv.env['SUPABASE_ANON_KEY']?.trim() ?? '';
+  try {
+    await dotenv.load(fileName: '.env');
+    final envUrl = dotenv.env['SUPABASE_URL']?.trim();
+    final envKey = dotenv.env['SUPABASE_ANON_KEY']?.trim();
+    if (envUrl != null && envUrl.isNotEmpty) supabaseUrl = envUrl;
+    if (envKey != null && envKey.isNotEmpty) supabaseAnonKey = envKey;
+  } catch (e) {
+    debugPrint('Peringatan: Gagal memuat .env, menggunakan SupabaseConstants: $e');
+  }
 
   if (supabaseUrl.isEmpty || supabaseAnonKey.isEmpty) {
     throw StateError(
-      'SUPABASE_URL dan SUPABASE_ANON_KEY wajib diisi di file .env.',
+      'SUPABASE_URL dan SUPABASE_ANON_KEY wajib diisi di file .env atau SupabaseConstants.',
     );
   }
 
@@ -24,14 +36,7 @@ Future<void> main() async {
 
   runApp(
     const ProviderScope(
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        home: Scaffold(
-          body: Center(
-            child: Text('KoNyoHa Cafe - Mode Pengunjung'),
-          ),
-        ),
-      ),
+      child: KonoYohaApp(mode: AppMode.pengunjung),
     ),
   );
 }
