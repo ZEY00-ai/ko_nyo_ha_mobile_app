@@ -1,50 +1,42 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import 'package:ko_nyo_ha_mobile_app/core/providers/supabase_provider.dart';
-import 'shared/widgets/custom_button.dart';
-import 'shared/widgets/loading_widget.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'app.dart';
+import 'core/config/app_mode.dart';
+import 'core/constants/supabase_constants.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await SupabaseProvider.initialize();
 
-  runApp(
-    ChangeNotifierProvider(
-      create: (_) => SupabaseProvider(),
-      child: const KoNyoHaApp(),
-    ),
-  );
-}
+  String supabaseUrl = SupabaseConstants.supabaseUrl;
+  String supabaseAnonKey = SupabaseConstants.supabaseAnonKey;
 
-class KoNyoHaApp extends StatelessWidget {
-  const KoNyoHaApp({super.key});
+  try {
+    await dotenv.load(fileName: '.env');
+    final envUrl = dotenv.env['SUPABASE_URL']?.trim();
+    final envKey = dotenv.env['SUPABASE_ANON_KEY']?.trim();
+    if (envUrl != null && envUrl.isNotEmpty) supabaseUrl = envUrl;
+    if (envKey != null && envKey.isNotEmpty) supabaseAnonKey = envKey;
+  } catch (e) {
+    debugPrint('Peringatan: Gagal memuat .env, menggunakan SupabaseConstants: $e');
+  }
 
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Ko Nyo Ha',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
-      home: Scaffold(
-        appBar: AppBar(title: const Text('Ko Nyo Ha')),
-        body: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            children: [
-              CustomButton(
-                text: 'Masuk',
-                onPressed: () async {
-                  // Simulasi proses (ganti dengan request login, dll)
-                  await Future.delayed(const Duration(seconds: 3));
-                  debugPrint('Selesai');
-                },
-              ),
-              const SizedBox(height: 25),
-              const Expanded(child: LoadingWidget()),
-            ],
-          ),
-        ),
-      ),
+  if (supabaseUrl.isEmpty || supabaseAnonKey.isEmpty) {
+    throw StateError(
+      'SUPABASE_URL dan SUPABASE_ANON_KEY wajib diisi di file .env atau SupabaseConstants.',
     );
   }
+
+  await Supabase.initialize(
+    url: supabaseUrl,
+    anonKey: supabaseAnonKey,
+  );
+
+  runApp(
+    const ProviderScope(
+      child: KonoYohaApp(mode: AppMode.pengunjung),
+    ),
+  );
 }

@@ -1,14 +1,12 @@
-// import '../constants/app_constants.dart'; // Aktifkan baris ini jika file Orang 1 sudah siap
+import '../constants/app_constants.dart';
 
 class DeliveryValidator {
   // Batas minimal item sesuai ketentuan tugas (totalItems > 8)
-  static const int _minItems = 8;
+  static int get _minItems => AppConstants.minDeliveryItems;
 
   /// Mengecek apakah total pesanan memenuhi syarat layanan delivery
   static bool isEligibleForDelivery(int totalItems) {
     return totalItems > _minItems;
-    // Jika memakai konstanta dari Orang 1, ganti baris atas menjadi:
-    // return totalItems > AppConstants.minDeliveryItems;
   }
 
   /// Mengembalikan pesan pemberitahuan jika jumlah pesanan belum memenuhi syarat
