@@ -1,15 +1,12 @@
-
 import 'package:flutter/material.dart';
+
 import 'core/config/app_mode.dart';
 import 'core/theme/app_theme.dart';
 
 class KonoYohaApp extends StatelessWidget {
   final AppMode mode;
 
-  const KonoYohaApp({
-    super.key,
-    required this.mode,
-  });
+  const KonoYohaApp({super.key, required this.mode});
 
   @override
   Widget build(BuildContext context) {
@@ -29,11 +26,7 @@ class PengunjungHomePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Center(
-        child: Text('Halaman Pengunjung'),
-      ),
-    );
+    return Scaffold(body: Center(child: Text('Halaman Pengunjung')));
   }
 }
 
@@ -42,10 +35,6 @@ class StaffHomePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Center(
-        child: Text('Halaman Staff'),
-      ),
-    );
+    return Scaffold(body: Center(child: Text('Halaman Staff')));
   }
 }
