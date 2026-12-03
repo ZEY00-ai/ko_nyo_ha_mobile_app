@@ -48,3 +48,4 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 /test/
+lib/main_staff_test.dart

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import 'core/config/app_mode.dart';
 import 'core/theme/app_theme.dart';
 import 'features/menu/presentation/screens/menu_pengunjung_screen.dart';
@@ -6,10 +7,7 @@ import 'features/menu/presentation/screens/menu_pengunjung_screen.dart';
 class KonoYohaApp extends StatelessWidget {
   final AppMode mode;
 
-  const KonoYohaApp({
-    super.key,
-    required this.mode,
-  });
+  const KonoYohaApp({super.key, required this.mode});
 
   @override
   Widget build(BuildContext context) {
@@ -21,6 +19,15 @@ class KonoYohaApp extends StatelessWidget {
           ? const MenuPengunjungScreen()
           : const StaffHomePage(),
     );
+  }
+}
+
+class PengunjungHomePage extends StatelessWidget {
+  const PengunjungHomePage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(body: Center(child: Text('Halaman Pengunjung')));
   }
 }
 
@@ -40,5 +47,6 @@ class StaffHomePage extends StatelessWidget {
         ),
       ),
     );
+    return Scaffold(body: Center(child: Text('Halaman Staff')));
   }
 }
