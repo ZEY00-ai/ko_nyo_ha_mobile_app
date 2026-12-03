@@ -2,6 +2,23 @@
   "version": "0.2.0",
   "configurations": [
     {
+      "name": "KoNyoHa - Pengunjung (Web Server)",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main_pengunjung.dart",
+      "deviceId": "web-server",
+      "args": [
+        "--web-port=5555"
+      ]
+    },
+    {
+      "name": "KoNyoHa - Pengunjung (Edge)",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main_pengunjung.dart",
+      "deviceId": "edge"
+    },
+    {
       "name": "KoNyoHa - Pengunjung (Default)",
       "request": "launch",
       "type": "dart",

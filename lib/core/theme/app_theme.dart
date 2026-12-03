@@ -1,3 +1,4 @@
+// ignore_for_file: deprecated_member_use
 
 import 'package:flutter/material.dart';
 
@@ -202,6 +203,36 @@ class AppTheme {
         color: dividerGrey,
         thickness: 1,
         space: 1,
+      ),
+
+      // --- Switch Theme (Untuk toggle seperti Delivery di CartScreen) ---
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return pureWhite;
+          return textSecondary;
+        }),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return primaryMaroon;
+          return dividerGrey;
+        }),
+      ),
+
+      // --- SnackBar Theme ---
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: primaryMaroon,
+        contentTextStyle: const TextStyle(color: pureWhite, fontSize: 13),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+
+      // --- Chip Theme ---
+      chipTheme: ChipThemeData(
+        backgroundColor: pureWhite,
+        selectedColor: primaryMaroon,
+        labelStyle: const TextStyle(fontSize: 12, color: textPrimary),
+        secondaryLabelStyle: const TextStyle(fontSize: 12, color: pureWhite),
+        side: const BorderSide(color: borderGrey),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       ),
 
       // --- Typography / Text Theme ---
