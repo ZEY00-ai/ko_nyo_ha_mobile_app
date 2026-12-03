@@ -1,8 +1,16 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../constants/supabase_constants.dart';
 
+/// Provider Riverpod global untuk mengakses SupabaseClient
+final supabaseClientProvider = Provider<SupabaseClient>((ref) {
+  return Supabase.instance.client;
+});
+
+/// Provider ChangeNotifier (mendukung arsitektur Provider / multi-state)
 class SupabaseProvider extends ChangeNotifier {
   final SupabaseClient _client = Supabase.instance.client;
 
@@ -16,9 +24,24 @@ class SupabaseProvider extends ChangeNotifier {
   String? get error => _error;
 
   static Future<void> initialize() async {
+    String url = SupabaseConstants.supabaseUrl;
+    String anonKey = SupabaseConstants.supabaseAnonKey;
+
+    try {
+      if (!dotenv.isInitialized) {
+        await dotenv.load(fileName: '.env');
+      }
+      final envUrl = dotenv.env['SUPABASE_URL']?.trim();
+      final envKey = dotenv.env['SUPABASE_ANON_KEY']?.trim();
+      if (envUrl != null && envUrl.isNotEmpty) url = envUrl;
+      if (envKey != null && envKey.isNotEmpty) anonKey = envKey;
+    } catch (_) {
+      // Jika .env gagal dimuat, gunakan fallback dari SupabaseConstants
+    }
+
     await Supabase.initialize(
-      url: SupabaseConstants.supabaseUrl,
-      publishableKey: SupabaseConstants.supabaseAnonKey,
+      url: url,
+      anonKey: anonKey,
     );
   }
 
