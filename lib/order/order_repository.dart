@@ -31,7 +31,8 @@ class OrderRepository {
         .from('orders')
         .select()
         .order('created_at', ascending: false);
-    return List>.from(rows)
+
+    return List<Map<String, dynamic>>.from(rows)
         .map(OrderModel.fromMap)
         .toList();
   }
