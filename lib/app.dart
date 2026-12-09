@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:provider/provider.dart' as provider;
 
 import 'core/config/app_mode.dart';
 import 'core/theme/app_theme.dart';
@@ -19,70 +18,38 @@ class KonoYohaApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return provider.MultiProvider(
-      providers: [
-        provider.ChangeNotifierProvider(create: (_) => AuthProvider()),
-      ],
-      child: ProviderScope(
-        child: MaterialApp(
-          title: mode.appTitle,
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.lightTheme,
-          home: mode == AppMode.pengunjung
-              ? const MenuPengunjungScreen()
-              : StaffRoleGuard(requiredRole: requiredRole),
-        ),
+    return ProviderScope(
+      child: MaterialApp(
+        title: mode.appTitle,
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.lightTheme,
+        home: mode == AppMode.pengunjung
+            ? const MenuPengunjungScreen()
+            : StaffRoleGuard(requiredRole: requiredRole),
       ),
     );
   }
 }
 
-class StaffRoleGuard extends StatefulWidget {
+class StaffRoleGuard extends ConsumerWidget {
   final StaffRole? requiredRole;
 
   const StaffRoleGuard({super.key, this.requiredRole});
 
   @override
-  State<StaffRoleGuard> createState() => _StaffRoleGuardState();
-}
+  Widget build(BuildContext context, WidgetRef ref) {
+    final authState = ref.watch(authProvider);
 
-class _StaffRoleGuardState extends State<StaffRoleGuard> {
-  bool _checking = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _checkLogin();
-  }
-
-  Future<void> _checkLogin() async {
-    await context.read<AuthProvider>().checkSession();
-
-    if (mounted) {
-      setState(() {
-        _checking = false;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_checking) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
-
-    return provider.Consumer<AuthProvider>(
-      builder: (context, auth, child) {
-        if (!auth.isLoggedIn || auth.staffRole == null) {
-          return LoginScreen(
-            onLoginSuccess: (role) {
-              setState(() {});
-            },
-          );
+    return authState.when(
+      loading: () =>
+          const Scaffold(body: Center(child: CircularProgressIndicator())),
+      error: (_, __) => const LoginScreen(),
+      data: (user) {
+        if (user == null) {
+          return const LoginScreen();
         }
 
-        if (widget.requiredRole != null &&
-            auth.staffRole != widget.requiredRole) {
+        if (requiredRole != null && user.role != requiredRole) {
           return const Scaffold(
             body: Center(
               child: Text('Anda tidak memiliki akses ke halaman ini.'),
@@ -90,11 +57,11 @@ class _StaffRoleGuardState extends State<StaffRoleGuard> {
           );
         }
 
-        if (auth.staffRole == StaffRole.kasir) {
+        if (user.role == StaffRole.kasir) {
           return const KasirDashboardScreen();
         }
 
-        if (auth.staffRole == StaffRole.pemilik) {
+        if (user.role == StaffRole.pemilik) {
           return const OwnerDashboardScreen();
         }
 
