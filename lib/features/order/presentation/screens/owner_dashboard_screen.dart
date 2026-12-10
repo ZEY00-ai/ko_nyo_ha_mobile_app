@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 // ====== KOMPONEN TIM (sesuaikan path/nama jika berbeda) ======
 import 'package:ko_nyo_ha_mobile_app/core/theme/app_theme.dart';
 import 'package:ko_nyo_ha_mobile_app/shared/widgets/loading_widget.dart'; // LoadingWidget()
+import 'package:ko_nyo_ha_mobile_app/features/auth/presentation/widgets/logout_button.dart';
 
 /// Dashboard Omset Owner.
 ///
@@ -457,9 +458,17 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                   ),
                 ),
               ),
-              Text(
-                _dateLabel,
-                style: const TextStyle(fontSize: 10, color: Colors.white70),
+              // Tanggal + tombol logout
+              Row(
+                children: [
+                  Text(
+                    _dateLabel,
+                    style: const TextStyle(fontSize: 10, color: Colors.white70),
+                  ),
+                  const SizedBox(width: 4),
+                  // Ikon putih supaya terlihat di atas banner maroon
+                  const LogoutButton(color: Colors.white),
+                ],
               ),
             ],
           ),
