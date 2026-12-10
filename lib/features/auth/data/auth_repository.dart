@@ -94,7 +94,14 @@ class AuthRepository {
     return _getProfile(user.id);
   }
 
-  Future<void> logout() => _client.auth.signOut();
+  // Keluar. Kalau tidak ada internet, hapus sesi di perangkat saja
+  Future<void> logout() async {
+    try {
+      await _client.auth.signOut();
+    } catch (_) {
+      await _client.auth.signOut(scope: SignOutScope.local);
+    }
+  }
 
   Future<StaffUser> _getProfile(String userId) async {
     final data = await _client
