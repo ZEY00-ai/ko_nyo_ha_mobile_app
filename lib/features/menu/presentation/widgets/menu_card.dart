@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
+import '../../data/menu_model.dart';
 
 /// Model representasi item menu untuk Katalog Pengunjung
 class MenuItemData {
@@ -34,6 +35,25 @@ class MenuItemData {
     this.isAvailable = true,
   });
 
+  /// Konversi dari [MenuModel] milik Orang 2/7 ke data tampilan katalog pengunjung
+  factory MenuItemData.fromMenuModel(MenuModel menu, {String? categoryDetail}) {
+    final rawCat = menu.category.toLowerCase();
+    final isDrink = rawCat.contains('minum') || rawCat.contains('kopi');
+    return MenuItemData(
+      id: (menu.id ?? menu.name.hashCode).toString(),
+      name: menu.name,
+      category: isDrink ? 'minuman' : 'makanan',
+      categoryDetail: categoryDetail ??
+          (menu.category.isNotEmpty
+              ? menu.category
+              : (isDrink ? 'Minuman Kopi' : 'Makanan Berat')),
+      price: menu.price.round(),
+      description: menu.description,
+      imageUrl: menu.imageUrl ?? '',
+      isAvailable: menu.isAvailable,
+    );
+  }
+
   bool get isDrink => category.toLowerCase() == 'minuman';
 }
 
@@ -59,134 +79,152 @@ class MenuCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-      decoration: BoxDecoration(
-        color: AppTheme.pureWhite,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.borderGrey.withOpacity(0.6), width: 1),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0A000000),
-            blurRadius: 10,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
+    final available = item.isAvailable;
+
+    return Opacity(
+      opacity: available ? 1.0 : 0.65,
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+        decoration: BoxDecoration(
+          color: AppTheme.pureWhite,
           borderRadius: BorderRadius.circular(16),
-          onTap: onTap ?? onAdd,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // 1. Gambar Menu + Badge (Terlaris / Signature / dsb.)
-                _buildImageSection(),
+          border: Border.all(
+            color: quantity > 0 && available
+                ? AppTheme.primaryMaroon.withValues(alpha: 0.45)
+                : AppTheme.borderGrey.withValues(alpha: 0.6),
+            width: quantity > 0 && available ? 1.2 : 1,
+          ),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x0A000000),
+              blurRadius: 10,
+              offset: Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: available ? (onTap ?? onAdd) : null,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // 1. Gambar Menu + Badge (Terlaris / Signature / Habis)
+                  _buildImageSection(),
 
-                const SizedBox(width: 12),
+                  const SizedBox(width: 12),
 
-                // 2. Konten Informasi & Harga Menu
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Rating & Ulasan
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.star_rounded,
-                            color: Color(0xFFFFB300),
-                            size: 16,
-                          ),
-                          const SizedBox(width: 3),
-                          Text(
-                            item.rating.toStringAsFixed(1),
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: AppTheme.textPrimary,
+                  // 2. Konten Informasi & Harga Menu
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Rating & Ulasan
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.star_rounded,
+                              color: Color(0xFFFFB300),
+                              size: 16,
                             ),
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            '(${item.reviewCount}+ ulasan)',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: AppTheme.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-
-                      // Nama Menu
-                      Text(
-                        item.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.textPrimary,
-                          letterSpacing: 0.1,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-
-                      // Deskripsi Singkat
-                      Text(
-                        item.description,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppTheme.textSecondary,
-                          height: 1.3,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-
-                      // Baris Harga & Tombol Aksi (Tambah / Counter)
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          // Harga Menu
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                CurrencyFormatter.formatRupiah(item.price),
-                                style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppTheme.primaryMaroon,
-                                ),
+                            const SizedBox(width: 3),
+                            Text(
+                              item.rating.toStringAsFixed(1),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: AppTheme.textPrimary,
                               ),
-                              if (item.originalPrice != null &&
-                                  item.originalPrice! > item.price)
-                                Text(
-                                  CurrencyFormatter.formatRupiah(item.originalPrice),
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: AppTheme.textSecondary,
-                                    decoration: TextDecoration.lineThrough,
-                                  ),
-                                ),
-                            ],
-                          ),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '(${item.reviewCount}+ ulasan)',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
 
-                          // Tombol Tambah / Counter Jumlah
-                          _buildActionButton(),
-                        ],
-                      ),
-                    ],
+                        // Nama Menu
+                        Text(
+                          item.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.textPrimary,
+                            letterSpacing: 0.1,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+
+                        // Deskripsi Singkat
+                        Text(
+                          item.description.isNotEmpty
+                              ? item.description
+                              : 'Menu spesial racikan KoNyoHa Cafe.',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.textSecondary,
+                            height: 1.3,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+
+                        // Baris Harga & Tombol Aksi (Tambah / Counter)
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            // Harga Menu
+                            Flexible(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    CurrencyFormatter.formatRupiah(item.price),
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppTheme.primaryMaroon,
+                                    ),
+                                  ),
+                                  if (item.originalPrice != null &&
+                                      item.originalPrice! > item.price)
+                                    Text(
+                                      CurrencyFormatter.formatRupiah(
+                                        item.originalPrice,
+                                      ),
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: AppTheme.textSecondary,
+                                        decoration: TextDecoration.lineThrough,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+
+                            const SizedBox(width: 8),
+
+                            // Tombol Tambah / Counter Jumlah / Habis
+                            _buildActionButton(),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -196,6 +234,8 @@ class MenuCard extends StatelessWidget {
 
   /// Bagian Foto / Gambar Menu
   Widget _buildImageSection() {
+    final badgeText = !item.isAvailable ? 'Habis' : item.badge;
+
     return Stack(
       children: [
         ClipRRect(
@@ -204,54 +244,48 @@ class MenuCard extends StatelessWidget {
             width: 95,
             height: 95,
             color: const Color(0xFFF1F1F1),
-            child: Image.network(
-              item.imageUrl,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) {
-                return Container(
-                  color: const Color(0xFFF3ECEC),
-                  child: Center(
-                    child: Icon(
-                      item.isDrink ? Icons.local_cafe_rounded : Icons.restaurant_rounded,
-                      color: AppTheme.primaryMaroon.withOpacity(0.5),
-                      size: 36,
-                    ),
+            child: item.imageUrl.isEmpty
+                ? _buildFallbackThumbnail()
+                : Image.network(
+                    item.imageUrl,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) =>
+                        _buildFallbackThumbnail(),
+                    loadingBuilder: (context, child, loadingProgress) {
+                      if (loadingProgress == null) return child;
+                      return Container(
+                        color: const Color(0xFFF5F5F5),
+                        child: const Center(
+                          child: SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppTheme.primaryMaroon,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
                   ),
-                );
-              },
-              loadingBuilder: (context, child, loadingProgress) {
-                if (loadingProgress == null) return child;
-                return Container(
-                  color: const Color(0xFFF5F5F5),
-                  child: const Center(
-                    child: SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: AppTheme.primaryMaroon,
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
           ),
         ),
 
-        // Badge di atas gambar (misal: Terlaris / Level 1-5 / Signature)
-        if (item.badge != null && item.badge!.isNotEmpty)
+        // Badge di atas gambar (Terlaris / Level 1-5 / Signature / Habis)
+        if (badgeText != null && badgeText.isNotEmpty)
           Positioned(
             top: 6,
             left: 6,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
               decoration: BoxDecoration(
-                color: item.badge == 'Terlaris'
-                    ? AppTheme.primaryMaroon
-                    : (item.badge == 'Signature'
-                        ? const Color(0xFF4A0013)
-                        : const Color(0xFF8B4513)),
+                color: !item.isAvailable
+                    ? const Color(0xFF424242)
+                    : badgeText == 'Terlaris'
+                        ? AppTheme.primaryMaroon
+                        : (badgeText == 'Signature'
+                            ? AppTheme.primaryDarkMaroon
+                            : const Color(0xFF8B4513)),
                 borderRadius: BorderRadius.circular(6),
                 boxShadow: const [
                   BoxShadow(
@@ -262,7 +296,7 @@ class MenuCard extends StatelessWidget {
                 ],
               ),
               child: Text(
-                item.badge!,
+                badgeText,
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 9,
@@ -276,8 +310,39 @@ class MenuCard extends StatelessWidget {
     );
   }
 
-  /// Tombol Tambah atau Kontrol Quantity (- 1 +)
+  Widget _buildFallbackThumbnail() {
+    return Container(
+      color: const Color(0xFFF3ECEC),
+      child: Center(
+        child: Icon(
+          item.isDrink ? Icons.local_cafe_rounded : Icons.restaurant_rounded,
+          color: AppTheme.primaryMaroon.withValues(alpha: 0.5),
+          size: 36,
+        ),
+      ),
+    );
+  }
+
+  /// Tombol Tambah, Kontrol Quantity (- 1 +), atau Label Stok Habis
   Widget _buildActionButton() {
+    if (!item.isAvailable) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: const Color(0xFFEEEEEE),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: const Text(
+          'Stok Habis',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: AppTheme.textSecondary,
+          ),
+        ),
+      );
+    }
+
     if (quantity > 0) {
       return Container(
         decoration: BoxDecoration(
