@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../presentation/providers/order_provider.dart';
+import '../../../auth/presentation/widgets/logout_button.dart';
 
 class KasirDashboardScreen extends ConsumerWidget {
   const KasirDashboardScreen({super.key});
@@ -16,7 +18,10 @@ class KasirDashboardScreen extends ConsumerWidget {
     final ordersAsync = ref.watch(ordersProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Kasir - Pesanan')),
+      appBar: AppBar(
+        title: const Text('Kasir - Pesanan'),
+        actions: const [LogoutButton()],
+      ),
       body: ordersAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Error: $e')),
