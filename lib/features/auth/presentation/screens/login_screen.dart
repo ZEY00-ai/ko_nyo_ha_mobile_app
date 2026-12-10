@@ -5,10 +5,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/widgets/custom_button.dart';
 import '../../../../shared/widgets/loading_widget.dart';
+import '../../../order/presentation/screens/kasir_dashboard_screen.dart';
+import '../../../order/presentation/screens/owner_dashboard_screen.dart';
+import '../../data/auth_repository.dart';
 import '../providers/auth_provider.dart';
 import 'forgot_password_screen.dart';
 
-// Penentu halaman: cek sesi -> form login -> beranda
+// Penentu halaman: cek sesi -> form login -> dashboard sesuai role
 class AuthGate extends ConsumerWidget {
   const AuthGate({super.key});
 
@@ -23,22 +26,15 @@ class AuthGate extends ConsumerWidget {
       );
     }
 
+    // Belum login -> tampilkan form login
     final staff = auth.valueOrNull;
     if (staff == null) return const LoginScreen();
 
-    // Halaman sementara, nanti ganti dengan halaman Kasir / Pemilik
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('Beranda ${staff.role.name}'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.logout),
-            onPressed: () => ref.read(authProvider.notifier).logout(),
-          ),
-        ],
-      ),
-      body: Center(child: Text('Halo, ${staff.name}')),
-    );
+    // Sudah login -> arahkan sesuai role
+    return switch (staff.role) {
+      StaffRole.kasir => const KasirDashboardScreen(),
+      StaffRole.pemilik => OwnerDashboardScreen(ownerName: staff.name),
+    };
   }
 }
 
