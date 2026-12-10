@@ -23,6 +23,30 @@ class CartItemModel {
 
   double get subtotal => price * quantity;
 
+  CartItemModel copyWith({
+    String? id,
+    String? menuId,
+    String? name,
+    double? price,
+    String? imageUrl,
+    String? temperature,
+    String? sugarLevel,
+    String? note,
+    int? quantity,
+  }) {
+    return CartItemModel(
+      id: id ?? this.id,
+      menuId: menuId ?? this.menuId,
+      name: name ?? this.name,
+      price: price ?? this.price,
+      imageUrl: imageUrl ?? this.imageUrl,
+      temperature: temperature ?? this.temperature,
+      sugarLevel: sugarLevel ?? this.sugarLevel,
+      note: note ?? this.note,
+      quantity: quantity ?? this.quantity,
+    );
+  }
+
   Map<String, dynamic> toOrderItemMap() {
     return {
       'menu_id': menuId,

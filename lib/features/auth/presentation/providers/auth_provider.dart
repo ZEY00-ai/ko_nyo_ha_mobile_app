@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../..//data/auth_repository.dart';
+import '../../data/auth_repository.dart';
 
 final authRepositoryProvider = Provider<AuthRepository>(
   (ref) => AuthRepository(Supabase.instance.client),
@@ -19,14 +19,20 @@ class AuthNotifier extends AsyncNotifier<StaffUser?> {
   }
 
   Future<void> login(String email, String password) async {
-    state = const AsyncLoading();
+    // copyWithPrevious: nilai lama (null) tetap dipertahankan saat loading,
+    // supaya LoginScreen tidak diganti layar loading penuh
+    state = const AsyncLoading<StaffUser?>().copyWithPrevious(state);
     state = await AsyncValue.guard(
       () => ref.read(authRepositoryProvider).login(email, password),
     );
   }
 
   Future<void> logout() async {
-    await ref.read(authRepositoryProvider).logout();
-    state = const AsyncData(null);
+    try {
+      await ref.read(authRepositoryProvider).logout();
+    } finally {
+      // Apa pun hasilnya, kembali ke layar login
+      state = const AsyncData(null);
+    }
   }
 }

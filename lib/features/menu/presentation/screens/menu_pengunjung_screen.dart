@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -17,62 +17,46 @@ import '../widgets/menu_card.dart';
 
 /// Layar Utama APK Pengunjung (Katalog Menu, Pencarian, Filter Kategori, & Floating Cart)
 /// Sesuai desain UI "Menu Pemesanan Pembeli" Konyoha (PBL - Bagian Orang 3)
-class MenuPengunjungScreen extends StatefulWidget {
-  const MenuPengunjungScreen({super.key});
+class MenuPengunjungScreen extends ConsumerStatefulWidget {
+  final MenuProvider? menuProvider;
+
+  const MenuPengunjungScreen({super.key, this.menuProvider});
 
   @override
-  State<MenuPengunjungScreen> createState() => _MenuPengunjungScreenState();
+  ConsumerState<MenuPengunjungScreen> createState() =>
+      _MenuPengunjungScreenState();
 }
 
-class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
+class _MenuPengunjungScreenState extends ConsumerState<MenuPengunjungScreen> {
   final TextEditingController _searchController = TextEditingController();
   Timer? _searchDebounce;
   String _searchKeyword = '';
   String _selectedCategory = 'Semua';
   bool _onlyAvailable = false;
   int _currentNavIndex = 0;
-  bool _hasInitializedMenus = false;
 
-  // Fallback Provider lokal apabila belum disediakan oleh root widget (Orang 1)
-  CartProvider? _ancestorCartProvider;
-  final CartProvider _localCartProvider = CartProvider();
-
-  MenuProvider? _ancestorMenuProvider;
-  final MenuProvider _localMenuProvider = MenuProvider();
-
-  CartProvider get _cartProvider => _ancestorCartProvider ?? _localCartProvider;
-  MenuProvider get _menuProvider => _ancestorMenuProvider ?? _localMenuProvider;
+  late final MenuProvider _menuProvider;
+  late final bool _ownsMenuProvider;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    try {
-      _ancestorCartProvider = Provider.of<CartProvider>(context, listen: false);
-    } catch (_) {
-      _ancestorCartProvider = null;
-    }
-    try {
-      _ancestorMenuProvider = Provider.of<MenuProvider>(context, listen: false);
-    } catch (_) {
-      _ancestorMenuProvider = null;
-    }
-
-    if (!_hasInitializedMenus) {
-      _hasInitializedMenus = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          _menuProvider.fetchMenus();
-        }
-      });
-    }
+  void initState() {
+    super.initState();
+    _ownsMenuProvider = widget.menuProvider == null;
+    _menuProvider = widget.menuProvider ?? MenuProvider();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _menuProvider.fetchMenus();
+      }
+    });
   }
 
   @override
   void dispose() {
     _searchDebounce?.cancel();
     _searchController.dispose();
-    _localCartProvider.dispose();
-    _localMenuProvider.dispose();
+    if (_ownsMenuProvider) {
+      _menuProvider.dispose();
+    }
     super.dispose();
   }
 
@@ -132,15 +116,18 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
   }
 
   int _getQuantityInCart(String menuId) {
-    return _cartProvider.items
+    return ref
+        .read(cartProvider)
+        .items
         .where((e) => e.menuId == menuId)
         .fold(0, (sum, e) => sum + e.quantity);
   }
 
   CartItemModel? _findLastCartEntry(String menuId) {
-    for (var i = _cartProvider.items.length - 1; i >= 0; i--) {
-      if (_cartProvider.items[i].menuId == menuId) {
-        return _cartProvider.items[i];
+    final items = ref.read(cartProvider).items;
+    for (var i = items.length - 1; i >= 0; i--) {
+      if (items[i].menuId == menuId) {
+        return items[i];
       }
     }
     return null;
@@ -156,7 +143,9 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
       onAddToCart: (result) {
         final detailParts = <String>[
           'Ukuran: ${result.size}',
-          if (item.isDrink && result.iceLevel != '-' && result.iceLevel.isNotEmpty)
+          if (item.isDrink &&
+              result.iceLevel != '-' &&
+              result.iceLevel.isNotEmpty)
             result.iceLevel,
           if (result.selectedToppings.isNotEmpty)
             'Topping: ${result.selectedToppings.join(', ')}',
@@ -164,19 +153,23 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
         ];
 
         final effectiveUnitPrice =
-            (result.item.price + result.sizeExtraPrice + result.toppingsExtraPrice)
+            (result.item.price +
+                    result.sizeExtraPrice +
+                    result.toppingsExtraPrice)
                 .toDouble();
 
-        _cartProvider.addItem(
-          menuId: result.item.id,
-          name: result.item.name,
-          price: effectiveUnitPrice,
-          imageUrl: result.item.imageUrl,
-          temperature: result.temperature,
-          sugarLevel: result.sugarLevel,
-          note: detailParts.join(' | '),
-          quantity: result.quantity,
-        );
+        ref
+            .read(cartProvider.notifier)
+            .addItem(
+              menuId: result.item.id,
+              name: result.item.name,
+              price: effectiveUnitPrice,
+              imageUrl: result.item.imageUrl,
+              temperature: result.temperature,
+              sugarLevel: result.sugarLevel,
+              note: detailParts.join(' | '),
+              quantity: result.quantity,
+            );
 
         ScaffoldMessenger.of(context).hideCurrentSnackBar();
         ScaffoldMessenger.of(context).showSnackBar(
@@ -211,17 +204,9 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
 
   /// Navigasi ke CartScreen (Orang 4) dengan membawa state CartProvider yang sama
   Future<void> _openCartScreen() async {
-    final cart = _cartProvider;
     await Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => _ancestorCartProvider != null
-            ? const CartScreen()
-            : ChangeNotifierProvider<CartProvider>.value(
-                value: cart,
-                child: const CartScreen(),
-              ),
-      ),
+      MaterialPageRoute(builder: (_) => const CartScreen()),
     );
     if (mounted) {
       setState(() => _currentNavIndex = 0);
@@ -230,8 +215,10 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cart = ref.watch(cartProvider);
+
     return ListenableBuilder(
-      listenable: Listenable.merge([_menuProvider, _cartProvider]),
+      listenable: _menuProvider,
       builder: (context, _) {
         final allMenuItems = _menuProvider.catalogItems;
         final filteredList = _filterMenuItems(allMenuItems);
@@ -239,7 +226,7 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
             filteredList.where((item) => item.category == 'makanan').toList();
         final drinkItems =
             filteredList.where((item) => item.category == 'minuman').toList();
-        final totalCartItems = _cartProvider.totalItems;
+        final totalCartItems = cart.totalItems;
         final isInitialLoading =
             (!_menuProvider.hasLoadedOnce || _menuProvider.isLoading) &&
             allMenuItems.isEmpty;
@@ -338,7 +325,7 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
       onIncrement: () {
         final entry = _findLastCartEntry(item.id);
         if (entry != null) {
-          _cartProvider.incrementQuantity(entry.id);
+          ref.read(cartProvider.notifier).incrementQuantity(entry.id);
         } else {
           _openCustomizationSheet(item);
         }
@@ -346,7 +333,7 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
       onDecrement: () {
         final entry = _findLastCartEntry(item.id);
         if (entry != null) {
-          _cartProvider.decrementQuantity(entry.id);
+          ref.read(cartProvider.notifier).decrementQuantity(entry.id);
         }
       },
     );
@@ -616,9 +603,7 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
                         fontWeight: isSelected
                             ? FontWeight.bold
                             : FontWeight.w500,
-                        color: isSelected
-                            ? Colors.white
-                            : AppTheme.textPrimary,
+                        color: isSelected ? Colors.white : AppTheme.textPrimary,
                       ),
                     ),
                   ],
@@ -688,10 +673,7 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
                 SizedBox(height: 2),
                 Text(
                   'Bisa request tingkat kepedasan atau pemanis via catatan pesanan.',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: AppTheme.textSecondary,
-                  ),
+                  style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
                 ),
               ],
             ),
@@ -818,8 +800,9 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
 
   /// Floating Cart Summary Bar -> Terhubung ke CartScreen (Orang 4)
   Widget _buildFloatingCartBar() {
-    final totalItems = _cartProvider.totalItems;
-    final totalPrice = _cartProvider.totalPrice;
+    final cart = ref.read(cartProvider);
+    final totalItems = cart.totalItems;
+    final totalPrice = cart.totalPrice;
 
     return Container(
       color: Colors.transparent,
@@ -992,7 +975,7 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
 
   /// Dialog Informasi Layanan Delivery & Profil Kedai
   void _showStoreInfoDialog() {
-    final total = _cartProvider.totalItems;
+    final total = ref.read(cartProvider).totalItems;
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -1071,32 +1054,33 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
-                    children: [
-                      'Semua',
-                      'Makanan Berat',
-                      'Camilan',
-                      'Minuman Kopi',
-                      'Minuman Segar',
-                    ]
-                        .map(
-                          (cat) => ChoiceChip(
-                            label: Text(cat),
-                            selected: _selectedCategory == cat,
-                            selectedColor: AppTheme.primaryMaroon,
-                            labelStyle: TextStyle(
-                              color: _selectedCategory == cat
-                                  ? Colors.white
-                                  : AppTheme.textPrimary,
-                            ),
-                            onSelected: (selected) {
-                              if (selected) {
-                                setState(() => _selectedCategory = cat);
-                                Navigator.pop(context);
-                              }
-                            },
-                          ),
-                        )
-                        .toList(),
+                    children:
+                        [
+                              'Semua',
+                              'Makanan Berat',
+                              'Camilan',
+                              'Minuman Kopi',
+                              'Minuman Segar',
+                            ]
+                            .map(
+                              (cat) => ChoiceChip(
+                                label: Text(cat),
+                                selected: _selectedCategory == cat,
+                                selectedColor: AppTheme.primaryMaroon,
+                                labelStyle: TextStyle(
+                                  color: _selectedCategory == cat
+                                      ? Colors.white
+                                      : AppTheme.textPrimary,
+                                ),
+                                onSelected: (selected) {
+                                  if (selected) {
+                                    setState(() => _selectedCategory = cat);
+                                    Navigator.pop(context);
+                                  }
+                                },
+                              ),
+                            )
+                            .toList(),
                   ),
                   const SizedBox(height: 14),
                   SwitchListTile(

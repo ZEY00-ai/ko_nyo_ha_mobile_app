@@ -6,7 +6,7 @@ class MenuFallbackData {
 
   static const List<MenuModel> defaultMenus = [
     MenuModel(
-      externalId: 'm1',
+      id: 'm1',
       name: 'Nasi Bakar Cumi Pedas',
       category: 'makanan',
       categoryDetail: 'Makanan Berat',
@@ -21,7 +21,7 @@ class MenuFallbackData {
       badge: 'Terlaris',
     ),
     MenuModel(
-      externalId: 'm2',
+      id: 'm2',
       name: 'Ayam Geprek Sambal Korek',
       category: 'makanan',
       categoryDetail: 'Makanan Berat',
@@ -35,7 +35,7 @@ class MenuFallbackData {
       badge: 'Level 1-5',
     ),
     MenuModel(
-      externalId: 'm3',
+      id: 'm3',
       name: 'Tahu Bakso Goreng (Isi 4)',
       category: 'makanan',
       categoryDetail: 'Camilan',
@@ -48,7 +48,7 @@ class MenuFallbackData {
       reviewCount: 64,
     ),
     MenuModel(
-      externalId: 'm4',
+      id: 'm4',
       name: 'Es Kopi Susu KONYOHA',
       category: 'minuman',
       categoryDetail: 'Minuman Kopi',
@@ -63,7 +63,7 @@ class MenuFallbackData {
       badge: 'Signature',
     ),
     MenuModel(
-      externalId: 'm5',
+      id: 'm5',
       name: 'Es Cincau Pandan Wangi',
       category: 'minuman',
       categoryDetail: 'Minuman Segar',
@@ -76,7 +76,7 @@ class MenuFallbackData {
       reviewCount: 52,
     ),
     MenuModel(
-      externalId: 'm6',
+      id: 'm6',
       name: 'Roti Bakar Kaya Butter',
       category: 'makanan',
       categoryDetail: 'Camilan',
