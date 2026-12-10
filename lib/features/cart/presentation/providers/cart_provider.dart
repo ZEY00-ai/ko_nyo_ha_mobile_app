@@ -1,32 +1,53 @@
-import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../data/cart_item_model.dart';
 import '../../../../core/utils/delivery_validator.dart';
+import '../../../order/data/order_model.dart';
+import '../../../order/presentation/providers/order_provider.dart';
+import '../../data/cart_item_model.dart';
 
-class CartProvider extends ChangeNotifier {
-  final List<CartItemModel> _items = [];
-  bool _isDelivery = false;
+class CartState {
+  final List<CartItemModel> items;
+  final bool isDelivery;
+  final bool isSubmitting;
 
-  List<CartItemModel> get items => List.unmodifiable(_items);
+  const CartState({
+    this.items = const [],
+    this.isDelivery = false,
+    this.isSubmitting = false,
+  });
 
   int get totalItems {
-    return _items.fold(0, (sum, item) => sum + item.quantity);
+    return items.fold(0, (sum, item) => sum + item.quantity);
   }
 
   double get totalPrice {
-    return _items.fold(0.0, (sum, item) => sum + item.subtotal);
+    return items.fold(0.0, (sum, item) => sum + item.subtotal);
   }
 
-  // Menggunakan validator dari core/utils/delivery_validator.dart (totalItems > 8)
   bool get isDeliveryEligible =>
       DeliveryValidator.isEligibleForDelivery(totalItems);
 
-  bool get isDelivery => isDeliveryEligible ? _isDelivery : false;
+  bool get effectiveIsDelivery => isDeliveryEligible ? isDelivery : false;
+
+  CartState copyWith({
+    List<CartItemModel>? items,
+    bool? isDelivery,
+    bool? isSubmitting,
+  }) {
+    return CartState(
+      items: items ?? this.items,
+      isDelivery: isDelivery ?? this.isDelivery,
+      isSubmitting: isSubmitting ?? this.isSubmitting,
+    );
+  }
+}
+
+class CartNotifier extends StateNotifier<CartState> {
+  CartNotifier() : super(const CartState());
 
   void setDelivery(bool value) {
-    if (isDeliveryEligible) {
-      _isDelivery = value;
-      notifyListeners();
+    if (state.isDeliveryEligible) {
+      state = state.copyWith(isDelivery: value);
     }
   }
 
@@ -41,12 +62,16 @@ class CartProvider extends ChangeNotifier {
     int quantity = 1,
   }) {
     final customKey = '${menuId}_${temperature}_${sugarLevel}_${note.trim()}';
-    final existingIndex = _items.indexWhere((item) => item.id == customKey);
+    final updated = [...state.items];
+    final existingIndex = updated.indexWhere((item) => item.id == customKey);
 
     if (existingIndex >= 0) {
-      _items[existingIndex].quantity += quantity;
+      final existing = updated[existingIndex];
+      updated[existingIndex] = existing.copyWith(
+        quantity: existing.quantity + quantity,
+      );
     } else {
-      _items.add(
+      updated.add(
         CartItemModel(
           id: customKey,
           menuId: menuId,
@@ -60,43 +85,109 @@ class CartProvider extends ChangeNotifier {
         ),
       );
     }
-    notifyListeners();
+
+    _syncState(updated);
   }
 
   void incrementQuantity(String id) {
-    final index = _items.indexWhere((item) => item.id == id);
-    if (index >= 0) {
-      _items[index].quantity++;
-      notifyListeners();
-    }
+    final updated = state.items.map((item) {
+      if (item.id == id) {
+        return item.copyWith(quantity: item.quantity + 1);
+      }
+      return item;
+    }).toList();
+
+    _syncState(updated);
   }
 
   void decrementQuantity(String id) {
-    final index = _items.indexWhere((item) => item.id == id);
-    if (index >= 0) {
-      if (_items[index].quantity > 1) {
-        _items[index].quantity--;
+    final updated = <CartItemModel>[];
+    for (final item in state.items) {
+      if (item.id == id) {
+        if (item.quantity > 1) {
+          updated.add(item.copyWith(quantity: item.quantity - 1));
+        }
       } else {
-        _items.removeAt(index);
+        updated.add(item);
       }
-      if (!isDeliveryEligible) {
-        _isDelivery = false;
-      }
-      notifyListeners();
     }
+
+    _syncState(updated);
   }
 
   void removeItem(String id) {
-    _items.removeWhere((item) => item.id == id);
-    if (!isDeliveryEligible) {
-      _isDelivery = false;
-    }
-    notifyListeners();
+    final updated = state.items.where((item) => item.id != id).toList();
+    _syncState(updated);
+  }
+
+  void _syncState(List<CartItemModel> updatedItems) {
+    final newTotal = updatedItems.fold(0, (sum, item) => sum + item.quantity);
+    final eligible = DeliveryValidator.isEligibleForDelivery(newTotal);
+
+    state = state.copyWith(
+      items: updatedItems,
+      isDelivery: eligible ? state.isDelivery : false,
+    );
   }
 
   void clearCart() {
-    _items.clear();
-    _isDelivery = false;
-    notifyListeners();
+    state = const CartState();
+  }
+
+  /// Menyelesaikan checkout dan mengirim pesanan ke OrderRepository (Orang 5)
+  Future<void> checkout({
+    required WidgetRef ref,
+    required String customerName,
+    required String customerPhone,
+    String? deliveryAddress,
+  }) async {
+    if (state.items.isEmpty) return;
+
+    state = state.copyWith(isSubmitting: true);
+
+    try {
+      final isDelivery = state.effectiveIsDelivery;
+      final orderTypeLabel = isDelivery
+          ? 'Delivery (${deliveryAddress?.trim() ?? '-'})'
+          : 'Pickup';
+
+      // Format informasi pelanggan agar tetap terbaca oleh kasir
+      final formattedCustomerName =
+          '${customerName.trim()} | ${customerPhone.trim()} | $orderTypeLabel';
+
+      // Konversi CartItemModel ke OrderItemModel milik Orang 5
+      final orderItems = state.items.map((item) {
+        final detailParts = <String>[
+          '${item.temperature}, ${item.sugarLevel}',
+          if (item.note.trim().isNotEmpty) item.note.trim(),
+        ];
+
+        return OrderItemModel(
+          menuName: item.name,
+          qty: item.quantity,
+          price: item.price.toInt(),
+          note: detailParts.join(' - '),
+        );
+      }).toList();
+
+      await ref
+          .read(orderRepoProvider)
+          .checkout(
+            customerName: formattedCustomerName,
+            totalPrice: state.totalPrice.toInt(),
+            items: orderItems,
+          );
+
+      // Refresh data pesanan agar dashboard kasir (Orang 5) langsung ter-update
+      ref.invalidate(ordersProvider);
+
+      clearCart();
+    } finally {
+      state = state.copyWith(isSubmitting: false);
+    }
   }
 }
+
+final cartProvider = StateNotifierProvider<CartNotifier, CartState>((ref) {
+  return CartNotifier();
+});
