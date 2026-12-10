@@ -1,5 +1,3 @@
-// ignore_for_file: deprecated_member_use
-
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
@@ -39,20 +37,40 @@ class MenuItemData {
 
   /// Konversi dari [MenuModel] milik Orang 2/7 ke data tampilan katalog pengunjung
   factory MenuItemData.fromMenuModel(MenuModel menu, {String? categoryDetail}) {
-    final rawCat = menu.category.toLowerCase();
-    final isDrink = rawCat.contains('minum') || rawCat.contains('kopi');
+    final rawCategory = menu.category.trim();
+    final rawJenis = menu.jenis.trim();
+    final rawDetail = (categoryDetail ?? menu.categoryDetail ?? '').trim();
+
+    final combined =
+        '${rawCategory.toLowerCase()} ${rawJenis.toLowerCase()} ${rawDetail.toLowerCase()}';
+    final isDrink = combined.contains('minum') || combined.contains('kopi');
+
+    final resolvedDetail = rawDetail.isNotEmpty
+        ? rawDetail
+        : (rawJenis.isNotEmpty
+              ? rawJenis
+              : (rawCategory.isNotEmpty &&
+                        rawCategory.toLowerCase() != 'makanan' &&
+                        rawCategory.toLowerCase() != 'minuman'
+                    ? rawCategory
+                    : (isDrink ? 'Minuman Kopi' : 'Makanan Berat')));
+
+    final resolvedId = (menu.id != null && menu.id!.trim().isNotEmpty)
+        ? menu.id!
+        : menu.name.hashCode.toString();
+
     return MenuItemData(
-      id: (menu.id ?? menu.name.hashCode).toString(),
-      name: menu.name,
+      id: resolvedId,
+      name: menu.name.isNotEmpty ? menu.name : 'Menu KoNyoHa',
       category: isDrink ? 'minuman' : 'makanan',
-      categoryDetail:
-          categoryDetail ??
-          (menu.category.isNotEmpty
-              ? menu.category
-              : (isDrink ? 'Minuman Kopi' : 'Makanan Berat')),
-      price: menu.price.round(),
-      description: '',
+      categoryDetail: resolvedDetail,
+      price: menu.price,
+      originalPrice: menu.originalPrice?.round(),
+      description: menu.description,
       imageUrl: menu.imageUrl ?? '',
+      rating: menu.rating ?? 4.8,
+      reviewCount: menu.reviewCount ?? 50,
+      badge: menu.badge,
       isAvailable: menu.isAvailable,
     );
   }
