@@ -109,7 +109,7 @@ class DigitalReceiptDialog extends StatelessWidget {
               ),
               _ReceiptInfoRow(
                 label: 'Total pembayaran',
-                value: formatRupiah(_asDouble(order['total_price'])),
+                value: CurrencyFormatter.formatRupiah(_asDouble(order['total_price']).round()),
                 emphasized: true,
               ),
               if (_hasValue(order['notes'])) ...[
@@ -286,7 +286,7 @@ class _ReceiptItem extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Text(formatRupiah(subtotal)),
+              Text(CurrencyFormatter.formatRupiah(subtotal.round())),
             ],
           ),
           if (customizations.isNotEmpty) ...[

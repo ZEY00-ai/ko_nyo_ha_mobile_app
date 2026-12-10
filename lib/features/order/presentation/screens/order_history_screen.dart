@@ -362,7 +362,7 @@ class _OrderHistoryCard extends StatelessWidget {
                   const SizedBox(width: 6),
                   Expanded(child: Text(createdAt)),
                   Text(
-                    formatRupiah(total),
+                    CurrencyFormatter.formatRupiah(total),
                     style: Theme.of(context).textTheme.titleSmall
                         ?.copyWith(fontWeight: FontWeight.bold),
                   ),

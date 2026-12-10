@@ -1,7 +1,7 @@
 // ignore_for_file: deprecated_member_use
 
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/constants/app_constants.dart';
@@ -18,26 +18,21 @@ import '../widgets/menu_card.dart';
 
 /// Layar Utama APK Pengunjung (Katalog Menu, Pencarian, Filter Kategori, & Floating Cart)
 /// Sesuai desain UI "Menu Pemesanan Pembeli" Konyoha (PBL - Bagian Orang 3)
-class MenuPengunjungScreen extends StatefulWidget {
+class MenuPengunjungScreen extends ConsumerStatefulWidget {
   const MenuPengunjungScreen({super.key});
 
   @override
-  State<MenuPengunjungScreen> createState() => _MenuPengunjungScreenState();
+  ConsumerState<MenuPengunjungScreen> createState() =>
+      _MenuPengunjungScreenState();
 }
 
-class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
+class _MenuPengunjungScreenState extends ConsumerState<MenuPengunjungScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchKeyword = '';
   String _selectedCategory = 'Semua';
   bool _onlyAvailable = false;
   bool _isInitialLoading = false;
   int _currentNavIndex = 0;
-
-  // Fallback CartProvider lokal apabila belum disediakan oleh root widget (Orang 1)
-  CartProvider? _ancestorCartProvider;
-  final CartProvider _localCartProvider = CartProvider();
-
-  CartProvider get _cartProvider => _ancestorCartProvider ?? _localCartProvider;
 
   // Daftar Menu Konyoha default (fallback apabila tabel Supabase masih kosong / offline)
   final List<MenuItemData> _allMenuItems = [
@@ -48,10 +43,8 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
       categoryDetail: 'Makanan Berat',
       price: 28000,
       originalPrice: 32000,
-      description:
-          'Nasi pulen gurih rempah, cumi cabe ijo pedas nampol, berbalut daun pisang bakar.',
-      imageUrl:
-          'https://images.unsplash.com/photo-1604908177453-7462950a6a3b?w=500&auto=format&fit=crop&q=60',
+      description: 'Nasi pulen gurih rempah, cumi cabe ijo pedas nampol, berbalut daun pisang bakar.',
+      imageUrl: 'https://images.unsplash.com/photo-1604908177453-7462950a6a3b?w=500&auto=format&fit=crop&q=60',
       rating: 4.9,
       reviewCount: 140,
       badge: 'Terlaris',
@@ -62,10 +55,8 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
       category: 'makanan',
       categoryDetail: 'Makanan Berat',
       price: 25000,
-      description:
-          'Ayam krispi renyah diulek dengan cabai rawit segar bawang putih khas KoNyoHa.',
-      imageUrl:
-          'https://images.unsplash.com/photo-1626082927389-6cd097cdc6ec?w=500&auto=format&fit=crop&q=60',
+      description: 'Ayam krispi renyah diulek dengan cabai rawit segar bawang putih khas KoNyoHa.',
+      imageUrl: 'https://images.unsplash.com/photo-1626082927389-6cd097cdc6ec?w=500&auto=format&fit=crop&q=60',
       rating: 4.9,
       reviewCount: 98,
       badge: 'Level 1-5',
@@ -76,10 +67,8 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
       category: 'makanan',
       categoryDetail: 'Camilan',
       price: 16000,
-      description:
-          'Tahu cokelat isi daging sapi tebal gurih, digoreng krispi dengan cocolan sambal kecap pedas.',
-      imageUrl:
-          'https://images.unsplash.com/photo-1541529086526-db283c563270?w=500&auto=format&fit=crop&q=60',
+      description: 'Tahu cokelat isi daging sapi tebal gurih, digoreng krispi dengan cocolan sambal kecap pedas.',
+      imageUrl: 'https://images.unsplash.com/photo-1541529086526-db283c563270?w=500&auto=format&fit=crop&q=60',
       rating: 4.7,
       reviewCount: 64,
     ),
@@ -90,10 +79,8 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
       categoryDetail: 'Minuman Kopi',
       price: 18000,
       originalPrice: 22000,
-      description:
-          'Racikan espresso robusta-arabika creamy dengan gula aren murni organik khas kedai.',
-      imageUrl:
-          'https://images.unsplash.com/photo-1517701550927-30cf4ba1dba5?w=500&auto=format&fit=crop&q=60',
+      description: 'Racikan espresso robusta-arabika creamy dengan gula aren murni organik khas kedai.',
+      imageUrl: 'https://images.unsplash.com/photo-1517701550927-30cf4ba1dba5?w=500&auto=format&fit=crop&q=60',
       rating: 4.9,
       reviewCount: 210,
       badge: 'Signature',
@@ -104,10 +91,8 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
       category: 'minuman',
       categoryDetail: 'Minuman Segar',
       price: 14000,
-      description:
-          'Cincau lembut segar dengan sirup pandan wangi alami dan santan kelapa gurih.',
-      imageUrl:
-          'https://images.unsplash.com/photo-1556881286-fc6915169721?w=500&auto=format&fit=crop&q=60',
+      description: 'Cincau lembut segar dengan sirup pandan wangi alami dan santan kelapa gurih.',
+      imageUrl: 'https://images.unsplash.com/photo-1556881286-fc6915169721?w=500&auto=format&fit=crop&q=60',
       rating: 4.8,
       reviewCount: 52,
     ),
@@ -117,10 +102,8 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
       category: 'makanan',
       categoryDetail: 'Camilan',
       price: 16000,
-      description:
-          'Roti tebal panggang renyah berpadu selai srikaya wangi dan lelehan salted butter melimpah.',
-      imageUrl:
-          'https://images.unsplash.com/photo-1584776296944-ab6fb57b0bdd?w=500&auto=format&fit=crop&q=60',
+      description: 'Roti tebal panggang renyah berpadu selai srikaya wangi dan lelehan salted butter melimpah.',
+      imageUrl: 'https://images.unsplash.com/photo-1584776296944-ab6fb57b0bdd?w=500&auto=format&fit=crop&q=60',
       rating: 4.7,
       reviewCount: 45,
     ),
@@ -133,19 +116,8 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    try {
-      _ancestorCartProvider = Provider.of<CartProvider>(context, listen: false);
-    } catch (_) {
-      _ancestorCartProvider = null;
-    }
-  }
-
-  @override
   void dispose() {
     _searchController.dispose();
-    _localCartProvider.dispose();
     super.dispose();
   }
 
@@ -257,15 +229,18 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
   }
 
   int _getQuantityInCart(String menuId) {
-    return _cartProvider.items
+    return ref
+        .read(cartProvider)
+        .items
         .where((e) => e.menuId == menuId)
         .fold(0, (sum, e) => sum + e.quantity);
   }
 
   CartItemModel? _findLastCartEntry(String menuId) {
-    for (var i = _cartProvider.items.length - 1; i >= 0; i--) {
-      if (_cartProvider.items[i].menuId == menuId) {
-        return _cartProvider.items[i];
+    final items = ref.read(cartProvider).items;
+    for (var i = items.length - 1; i >= 0; i--) {
+      if (items[i].menuId == menuId) {
+        return items[i];
       }
     }
     return null;
@@ -281,7 +256,9 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
       onAddToCart: (result) {
         final detailParts = <String>[
           'Ukuran: ${result.size}',
-          if (item.isDrink && result.iceLevel != '-' && result.iceLevel.isNotEmpty)
+          if (item.isDrink &&
+              result.iceLevel != '-' &&
+              result.iceLevel.isNotEmpty)
             result.iceLevel,
           if (result.selectedToppings.isNotEmpty)
             'Topping: ${result.selectedToppings.join(', ')}',
@@ -289,19 +266,23 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
         ];
 
         final effectiveUnitPrice =
-            (result.item.price + result.sizeExtraPrice + result.toppingsExtraPrice)
+            (result.item.price +
+                    result.sizeExtraPrice +
+                    result.toppingsExtraPrice)
                 .toDouble();
 
-        _cartProvider.addItem(
-          menuId: result.item.id,
-          name: result.item.name,
-          price: effectiveUnitPrice,
-          imageUrl: result.item.imageUrl,
-          temperature: result.temperature,
-          sugarLevel: result.sugarLevel,
-          note: detailParts.join(' | '),
-          quantity: result.quantity,
-        );
+        ref
+            .read(cartProvider.notifier)
+            .addItem(
+              menuId: result.item.id,
+              name: result.item.name,
+              price: effectiveUnitPrice,
+              imageUrl: result.item.imageUrl,
+              temperature: result.temperature,
+              sugarLevel: result.sugarLevel,
+              note: detailParts.join(' | '),
+              quantity: result.quantity,
+            );
 
         ScaffoldMessenger.of(context).hideCurrentSnackBar();
         ScaffoldMessenger.of(context).showSnackBar(
@@ -336,17 +317,9 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
 
   /// Navigasi ke CartScreen (Orang 4) dengan membawa state CartProvider yang sama
   Future<void> _openCartScreen() async {
-    final cart = _cartProvider;
     await Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => _ancestorCartProvider != null
-            ? const CartScreen()
-            : ChangeNotifierProvider<CartProvider>.value(
-                value: cart,
-                child: const CartScreen(),
-              ),
-      ),
+      MaterialPageRoute(builder: (_) => const CartScreen()),
     );
     if (mounted) {
       setState(() => _currentNavIndex = 0);
@@ -355,92 +328,88 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: _cartProvider,
-      builder: (context, _) {
-        final filteredList = _filteredMenuItems;
-        final foodItems =
-            filteredList.where((item) => item.category == 'makanan').toList();
-        final drinkItems =
-            filteredList.where((item) => item.category == 'minuman').toList();
-        final totalCartItems = _cartProvider.totalItems;
+    final cart = ref.watch(cartProvider);
+    final filteredList = _filteredMenuItems;
+    final foodItems = filteredList
+        .where((item) => item.category == 'makanan')
+        .toList();
+    final drinkItems = filteredList
+        .where((item) => item.category == 'minuman')
+        .toList();
+    final totalCartItems = cart.totalItems;
 
-        return Scaffold(
-          backgroundColor: AppTheme.backgroundWhite,
-          body: SafeArea(
-            child: Column(
-              children: [
-                // 1. Header Profil Kafe & Sapaan
-                _buildHeaderSection(),
+    return Scaffold(
+      backgroundColor: AppTheme.backgroundWhite,
+      body: SafeArea(
+        child: Column(
+          children: [
+            // 1. Header Profil Kafe & Sapaan
+            _buildHeaderSection(),
 
-                // 2. Bar Pencarian & Tombol Filter
-                _buildSearchAndFilterBar(),
+            // 2. Bar Pencarian & Tombol Filter
+            _buildSearchAndFilterBar(),
 
-                const SizedBox(height: 10),
+            const SizedBox(height: 10),
 
-                // 3. Tab Kategori Menu Horizontal
-                _buildCategoryTabs(),
+            // 3. Tab Kategori Menu Horizontal
+            _buildCategoryTabs(),
 
-                const SizedBox(height: 6),
+            const SizedBox(height: 6),
 
-                // 4. Daftar Katalog Menu Pengunjung
-                Expanded(
-                  child: _isInitialLoading && _allMenuItems.isEmpty
-                      ? const LoadingWidget(
-                          size: 72,
-                          color: AppTheme.primaryMaroon,
-                          message: 'MEMUAT MENU',
-                        )
-                      : filteredList.isEmpty
-                          ? _buildEmptyState()
-                          : RefreshIndicator(
+            // 4. Daftar Katalog Menu Pengunjung
+            Expanded(
+              child: _isInitialLoading && _allMenuItems.isEmpty
+                  ? const LoadingWidget(
+                      size: 72,
+                      color: AppTheme.primaryMaroon,
+                      message: 'MEMUAT MENU',
+                    )
+                  : filteredList.isEmpty
+                  ? _buildEmptyState()
+                  : RefreshIndicator(
+                      color: AppTheme.primaryMaroon,
+                      onRefresh: _loadMenusFromSupabase,
+                      child: ListView(
+                        padding: EdgeInsets.only(
+                          bottom: totalCartItems > 0 ? 110 : 24,
+                        ),
+                        children: [
+                          if (_isInitialLoading)
+                            const LinearProgressIndicator(
+                              minHeight: 2,
                               color: AppTheme.primaryMaroon,
-                              onRefresh: _loadMenusFromSupabase,
-                              child: ListView(
-                                padding: EdgeInsets.only(
-                                  bottom: totalCartItems > 0 ? 110 : 24,
-                                ),
-                                children: [
-                                  if (_isInitialLoading)
-                                    const LinearProgressIndicator(
-                                      minHeight: 2,
-                                      color: AppTheme.primaryMaroon,
-                                      backgroundColor: Color(0xFFF3E5E5),
-                                    ),
-
-                                  // Kelompok Makanan
-                                  if (foodItems.isNotEmpty) ...[
-                                    _buildSectionTitle(
-                                      '🍽️ Makanan Pilihan & Best Seller',
-                                    ),
-                                    ...foodItems.map(_buildMenuCardItem),
-                                  ],
-
-                                  // Banner Info Catatan Dapur
-                                  _buildCookingBanner(),
-
-                                  // Kelompok Minuman
-                                  if (drinkItems.isNotEmpty) ...[
-                                    _buildSectionTitle(
-                                      '🥤 Minuman Segar Pilihan',
-                                    ),
-                                    ...drinkItems.map(_buildMenuCardItem),
-                                  ],
-                                ],
-                              ),
+                              backgroundColor: Color(0xFFF3E5E5),
                             ),
-                ),
-              ],
+
+                          // Kelompok Makanan
+                          if (foodItems.isNotEmpty) ...[
+                            _buildSectionTitle(
+                              '🍽️ Makanan Pilihan & Best Seller',
+                            ),
+                            ...foodItems.map(_buildMenuCardItem),
+                          ],
+
+                          // Banner Info Catatan Dapur
+                          _buildCookingBanner(),
+
+                          // Kelompok Minuman
+                          if (drinkItems.isNotEmpty) ...[
+                            _buildSectionTitle('🥤 Minuman Segar Pilihan'),
+                            ...drinkItems.map(_buildMenuCardItem),
+                          ],
+                        ],
+                      ),
+                    ),
             ),
-          ),
+          ],
+        ),
+      ),
 
-          // 5. Floating Cart Summary Bar (Tampil jika ada item di keranjang)
-          bottomSheet: totalCartItems > 0 ? _buildFloatingCartBar() : null,
+      // 5. Floating Cart Summary Bar (Tampil jika ada item di keranjang)
+      bottomSheet: totalCartItems > 0 ? _buildFloatingCartBar() : null,
 
-          // 6. Bottom Navigation Bar (Menu & Checkout -> CartScreen)
-          bottomNavigationBar: _buildBottomNav(totalCartItems),
-        );
-      },
+      // 6. Bottom Navigation Bar (Menu & Checkout -> CartScreen)
+      bottomNavigationBar: _buildBottomNav(totalCartItems),
     );
   }
 
@@ -454,7 +423,7 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
       onIncrement: () {
         final entry = _findLastCartEntry(item.id);
         if (entry != null) {
-          _cartProvider.incrementQuantity(entry.id);
+          ref.read(cartProvider.notifier).incrementQuantity(entry.id);
         } else {
           _openCustomizationSheet(item);
         }
@@ -462,7 +431,7 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
       onDecrement: () {
         final entry = _findLastCartEntry(item.id);
         if (entry != null) {
-          _cartProvider.decrementQuantity(entry.id);
+          ref.read(cartProvider.notifier).decrementQuantity(entry.id);
         }
       },
     );
@@ -735,9 +704,7 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
                         fontWeight: isSelected
                             ? FontWeight.bold
                             : FontWeight.w500,
-                        color: isSelected
-                            ? Colors.white
-                            : AppTheme.textPrimary,
+                        color: isSelected ? Colors.white : AppTheme.textPrimary,
                       ),
                     ),
                   ],
@@ -807,10 +774,7 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
                 SizedBox(height: 2),
                 Text(
                   'Bisa request tingkat kepedasan atau pemanis via catatan pesanan.',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: AppTheme.textSecondary,
-                  ),
+                  style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
                 ),
               ],
             ),
@@ -868,8 +832,9 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
 
   /// Floating Cart Summary Bar -> Terhubung ke CartScreen (Orang 4)
   Widget _buildFloatingCartBar() {
-    final totalItems = _cartProvider.totalItems;
-    final totalPrice = _cartProvider.totalPrice;
+    final cart = ref.read(cartProvider);
+    final totalItems = cart.totalItems;
+    final totalPrice = cart.totalPrice;
 
     return Container(
       color: Colors.transparent,
@@ -1042,7 +1007,7 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
 
   /// Dialog Informasi Layanan Delivery & Profil Kedai
   void _showStoreInfoDialog() {
-    final total = _cartProvider.totalItems;
+    final total = ref.read(cartProvider).totalItems;
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -1121,32 +1086,33 @@ class _MenuPengunjungScreenState extends State<MenuPengunjungScreen> {
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
-                    children: [
-                      'Semua',
-                      'Makanan Berat',
-                      'Camilan',
-                      'Minuman Kopi',
-                      'Minuman Segar',
-                    ]
-                        .map(
-                          (cat) => ChoiceChip(
-                            label: Text(cat),
-                            selected: _selectedCategory == cat,
-                            selectedColor: AppTheme.primaryMaroon,
-                            labelStyle: TextStyle(
-                              color: _selectedCategory == cat
-                                  ? Colors.white
-                                  : AppTheme.textPrimary,
-                            ),
-                            onSelected: (selected) {
-                              if (selected) {
-                                setState(() => _selectedCategory = cat);
-                                Navigator.pop(context);
-                              }
-                            },
-                          ),
-                        )
-                        .toList(),
+                    children:
+                        [
+                              'Semua',
+                              'Makanan Berat',
+                              'Camilan',
+                              'Minuman Kopi',
+                              'Minuman Segar',
+                            ]
+                            .map(
+                              (cat) => ChoiceChip(
+                                label: Text(cat),
+                                selected: _selectedCategory == cat,
+                                selectedColor: AppTheme.primaryMaroon,
+                                labelStyle: TextStyle(
+                                  color: _selectedCategory == cat
+                                      ? Colors.white
+                                      : AppTheme.textPrimary,
+                                ),
+                                onSelected: (selected) {
+                                  if (selected) {
+                                    setState(() => _selectedCategory = cat);
+                                    Navigator.pop(context);
+                                  }
+                                },
+                              ),
+                            )
+                            .toList(),
                   ),
                   const SizedBox(height: 14),
                   SwitchListTile(
