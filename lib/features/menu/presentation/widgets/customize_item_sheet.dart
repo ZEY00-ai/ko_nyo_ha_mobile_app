@@ -75,8 +75,9 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
   // Pilihan Suhu (Hot / Ice)
   String _selectedTemperature = 'Ice';
 
-  // Pilihan Level Gula
+  // Pilihan Level Gula (Minuman) & Kepedasan (Makanan)
   String _selectedSugar = '100% Normal';
+  String _selectedSpicyLevel = 'Level 0 (Normal)';
 
   // Pilihan Level Es
   String _selectedIce = 'Normal Es';
@@ -230,17 +231,14 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
             height: 210,
             width: double.infinity,
             color: const Color(0xFFF2ECEC),
-            child: Image.network(
-              widget.item.imageUrl,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) => Center(
-                child: Icon(
-                  widget.item.isDrink ? Icons.local_cafe_rounded : Icons.restaurant_rounded,
-                  size: 64,
-                  color: AppTheme.primaryMaroon.withOpacity(0.5),
-                ),
-              ),
-            ),
+            child: widget.item.imageUrl.isEmpty
+                ? _buildFallbackBanner()
+                : Image.network(
+                    widget.item.imageUrl,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) =>
+                        _buildFallbackBanner(),
+                  ),
           ),
         ),
 
@@ -251,7 +249,7 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.92),
+              color: Colors.white.withValues(alpha: 0.92),
               borderRadius: BorderRadius.circular(20),
               boxShadow: const [
                 BoxShadow(
@@ -288,7 +286,7 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
             child: Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.92),
+                color: Colors.white.withValues(alpha: 0.92),
                 shape: BoxShape.circle,
                 boxShadow: const [
                   BoxShadow(
@@ -307,6 +305,16 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildFallbackBanner() {
+    return Center(
+      child: Icon(
+        widget.item.isDrink ? Icons.local_cafe_rounded : Icons.restaurant_rounded,
+        size: 64,
+        color: AppTheme.primaryMaroon.withValues(alpha: 0.5),
+      ),
     );
   }
 
@@ -506,7 +514,7 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: _buildChoiceChip(
-                  label: s.replaceAll(' ', '\n'),
+                  label: s.replaceFirst(' ', '\n'),
                   isSelected: isSelected,
                   onTap: () => setState(() => _selectedSugar = s),
                 ),
@@ -569,14 +577,14 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
         const SizedBox(height: 10),
         Row(
           children: levels.map((lvl) {
-            final isSelected = _selectedSugar == lvl;
+            final isSelected = _selectedSpicyLevel == lvl;
             return Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: _buildChoiceChip(
-                  label: lvl.replaceAll(' ', '\n'),
+                  label: lvl.replaceFirst(' ', '\n'),
                   isSelected: isSelected,
-                  onTap: () => setState(() => _selectedSugar = lvl),
+                  onTap: () => setState(() => _selectedSpicyLevel = lvl),
                 ),
               ),
             );
@@ -794,8 +802,10 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
                     size: _selectedSize,
                     sizeExtraPrice: _sizePrice,
                     temperature: widget.item.isDrink ? _selectedTemperature : 'Normal',
-                    sugarLevel: _selectedSugar,
-                    iceLevel: _selectedIce,
+                    sugarLevel: widget.item.isDrink ? _selectedSugar : _selectedSpicyLevel,
+                    iceLevel: widget.item.isDrink && _selectedTemperature == 'Ice'
+                        ? _selectedIce
+                        : '-',
                     selectedToppings: _selectedToppings.toList(),
                     toppingsExtraPrice: toppingTotal,
                     note: _noteController.text.trim(),
@@ -810,7 +820,7 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
                   backgroundColor: AppTheme.primaryMaroon,
                   foregroundColor: Colors.white,
                   elevation: 2,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(30),
                   ),
@@ -820,12 +830,16 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
                   children: [
                     const Icon(Icons.shopping_bag_outlined, size: 18),
                     const SizedBox(width: 8),
-                    Text(
-                      'Tambah • ${CurrencyFormatter.formatRupiah(_grandTotal)}',
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.2,
+                    Flexible(
+                      child: Text(
+                        'Tambah • ${CurrencyFormatter.formatRupiah(_grandTotal)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.2,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 4),
@@ -960,7 +974,7 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
       child: Container(
-        height: 52,
+        constraints: const BoxConstraints(minHeight: 54),
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: isSelected ? AppTheme.primaryMaroon : AppTheme.pureWhite,
