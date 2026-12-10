@@ -18,4 +18,29 @@ class DeliveryValidator {
     final int kurang = (_minItems + 1) - totalItems;
     return 'Minimal pembelian untuk layanan delivery adalah lebih dari $_minItems item. Tambah $kurang item lagi.';
   }
+
+  static String? validateName(String? value) {
+    if (value == null || value.trim().isEmpty) {
+      return 'Nama wajib diisi';
+    }
+    return null;
+  }
+
+  static String? validatePhone(String? value) {
+    if (value == null || value.trim().isEmpty) {
+      return 'Nomor HP wajib diisi';
+    }
+    final cleaned = value.trim();
+    if (!RegExp(r'^[0-9+]{10,15}$').hasMatch(cleaned)) {
+      return 'Format nomor HP tidak valid (10-15 digit)';
+    }
+    return null;
+  }
+
+  static String? validateAddress(String? value, {required bool isDelivery}) {
+    if (isDelivery && (value == null || value.trim().isEmpty)) {
+      return 'Alamat pengiriman wajib diisi untuk Delivery';
+    }
+    return null;
+  }
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:ko_nyo_ha_mobile_app/core/utils/currency_formatter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../widgets/digital_receipt_dialog.dart';
@@ -19,6 +20,8 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
   bool _isLoading = true;
   String? _errorMessage;
   String _searchQuery = '';
+  String? _selectedStatus;
+  DateTimeRange? _selectedDateRange;
 
   @override
   void initState() {
@@ -42,7 +45,6 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
       final orderRows = await _client
           .from('orders')
           .select()
-          .eq('status', 'completed')
           .order('created_at', ascending: false);
       final orders = orderRows
           .map((row) => Map<String, dynamic>.from(row))
@@ -82,13 +84,60 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
 
   List<Map<String, dynamic>> get _visibleOrders {
     final query = _searchQuery.trim().toLowerCase();
-    if (query.isEmpty) return _orders;
-
     return _orders.where((order) {
-      final id = '${order['id'] ?? ''}'.toLowerCase();
-      final customer = '${order['customer_name'] ?? ''}'.toLowerCase();
-      return id.contains(query) || customer.contains(query);
+      final matchesSearch =
+          query.isEmpty ||
+          '${order['id'] ?? ''}'.toLowerCase().contains(query) ||
+          '${order['customer_name'] ?? ''}'.toLowerCase().contains(query) ||
+          '${order['customer_phone'] ?? ''}'.toLowerCase().contains(query);
+      final matchesStatus =
+          _selectedStatus == null ||
+          '${order['status'] ?? ''}'.toLowerCase() ==
+              _selectedStatus!.toLowerCase();
+      final orderDate = DateTime.tryParse('${order['created_at'] ?? ''}');
+      final range = _selectedDateRange;
+      final matchesDate =
+          range == null ||
+          (orderDate != null &&
+              !orderDate.isBefore(
+                DateTime(range.start.year, range.start.month, range.start.day),
+              ) &&
+              !orderDate.isAfter(
+                DateTime(
+                  range.end.year,
+                  range.end.month,
+                  range.end.day,
+                  23,
+                  59,
+                  59,
+                  999,
+                ),
+              ));
+      return matchesSearch && matchesStatus && matchesDate;
     }).toList();
+  }
+
+  Future<void> _selectDateRange() async {
+    final today = DateTime.now();
+    final range = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(today.year + 10),
+      initialDateRange: _selectedDateRange,
+      helpText: 'Pilih rentang tanggal transaksi',
+      cancelText: 'Batal',
+      confirmText: 'Terapkan',
+      saveText: 'Terapkan',
+    );
+    if (range != null && mounted) {
+      setState(() => _selectedDateRange = range);
+    }
+  }
+
+  String get _dateRangeLabel {
+    final range = _selectedDateRange;
+    if (range == null) return 'Semua tanggal';
+    return '${_formatShortDate(range.start)} - ${_formatShortDate(range.end)}';
   }
 
   List<Map<String, dynamic>> _itemsForOrder(Map<String, dynamic> order) {
@@ -146,6 +195,57 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
               ),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SizedBox(
+                  width: 190,
+                  child: DropdownButtonFormField<String?>(
+                    initialValue: _selectedStatus,
+                    decoration: const InputDecoration(
+                      labelText: 'Status',
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('Semua status'),
+                      ),
+                      ..._statusOptions.map(
+                        (status) => DropdownMenuItem<String?>(
+                          value: status,
+                          child: Text(_statusLabel(status)),
+                        ),
+                      ),
+                    ],
+                    onChanged: (status) =>
+                        setState(() => _selectedStatus = status),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _selectDateRange,
+                  icon: const Icon(Icons.date_range),
+                  label: Text(_dateRangeLabel),
+                ),
+                if (_selectedStatus != null || _selectedDateRange != null)
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _selectedStatus = null;
+                      _selectedDateRange = null;
+                    }),
+                    child: const Text('Hapus filter'),
+                  ),
+              ],
+            ),
+          ),
           if (_errorMessage != null && _orders.isNotEmpty)
             MaterialBanner(
               content: Text(_errorMessage!),
@@ -178,11 +278,9 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
     if (visibleOrders.isEmpty) {
       return _MessageState(
         icon: Icons.receipt_long_outlined,
-        message: _searchQuery.isEmpty
-            ? 'Belum ada transaksi yang selesai.'
-            : 'Tidak ditemukan transaksi yang cocok.',
-        actionLabel: _searchQuery.isEmpty ? 'Muat ulang' : null,
-        onAction: _searchQuery.isEmpty ? _loadHistory : null,
+        message: _orders.isEmpty ? 'Belum ada transaksi.' : 'Tidak ditemukan transaksi yang cocok dengan pencarian atau filter.',
+        actionLabel: _orders.isEmpty ? 'Muat ulang' : null,
+        onAction: _orders.isEmpty ? _loadHistory : null,
       );
     }
 
@@ -214,8 +312,10 @@ class _OrderHistoryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final id = '${order['id'] ?? '-'}';
     final customerName = '${order['customer_name'] ?? 'Pelanggan'}';
-    final total = _asDouble(order['total_price']);
+    final rawTotal = order['total_price'];
+    final total = rawTotal is num ? rawTotal : num.tryParse('$rawTotal') ?? 0;
     final createdAt = _formatDate(order['created_at']);
+    final status = '${order['status'] ?? 'unknown'}';
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -248,9 +348,9 @@ class _OrderHistoryCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const Chip(
-                    avatar: Icon(Icons.check_circle, size: 16),
-                    label: Text('Selesai'),
+                  Chip(
+                    avatar: Icon(_statusIcon(status), size: 16),
+                    label: Text(_statusLabel(status)),
                     visualDensity: VisualDensity.compact,
                   ),
                 ],
@@ -262,7 +362,7 @@ class _OrderHistoryCard extends StatelessWidget {
                   const SizedBox(width: 6),
                   Expanded(child: Text(createdAt)),
                   Text(
-                    _formatRupiah(total),
+                    CurrencyFormatter.formatRupiah(total),
                     style: Theme.of(context).textTheme.titleSmall
                         ?.copyWith(fontWeight: FontWeight.bold),
                   ),
@@ -321,11 +421,6 @@ class _MessageState extends StatelessWidget {
   }
 }
 
-double _asDouble(dynamic value) {
-  if (value is num) return value.toDouble();
-  return double.tryParse('$value') ?? 0;
-}
-
 String _shortId(String id) => id.length > 8 ? id.substring(0, 8) : id;
 
 String _formatDate(dynamic value) {
@@ -335,13 +430,39 @@ String _formatDate(dynamic value) {
       '${_twoDigits(date.hour)}:${_twoDigits(date.minute)}';
 }
 
-String _formatRupiah(double value) {
-  final amount = value.round().toString();
-  final formatted = amount.replaceAllMapped(
-    RegExp(r'\B(?=(\d{3})+(?!\d))'),
-    (_) => '.',
-  );
-  return 'Rp $formatted';
+String _twoDigits(int value) => value.toString().padLeft(2, '0');
+
+const _statusOptions = ['pending', 'processing', 'completed', 'cancelled'];
+
+String _statusLabel(String status) {
+  switch (status.toLowerCase()) {
+    case 'pending':
+      return 'Menunggu pembayaran';
+    case 'processing':
+      return 'Diproses';
+    case 'completed':
+      return 'Selesai';
+    case 'cancelled':
+      return 'Dibatalkan';
+    default:
+      return status;
+  }
 }
 
-String _twoDigits(int value) => value.toString().padLeft(2, '0');
+IconData _statusIcon(String status) {
+  switch (status.toLowerCase()) {
+    case 'pending':
+      return Icons.hourglass_top;
+    case 'processing':
+      return Icons.autorenew;
+    case 'completed':
+      return Icons.check_circle;
+    case 'cancelled':
+      return Icons.cancel;
+    default:
+      return Icons.help_outline;
+  }
+}
+
+String _formatShortDate(DateTime date) =>
+    '${_twoDigits(date.day)}/${_twoDigits(date.month)}/${date.year}';

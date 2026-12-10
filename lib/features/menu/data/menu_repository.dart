@@ -48,7 +48,7 @@ class MenuRepository {
   }
 
   // Menghapus menu
-  Future<void> deleteMenu(int id) async {
+  Future<void> deleteMenu(String id) async {
     await _client.from(SupabaseConstants.menusTable).delete().eq('id', id);
   }
 
@@ -82,7 +82,7 @@ class MenuRepository {
 
     return menus.where((menu) {
       return menu.name.toLowerCase().contains(search) ||
-          menu.description.toLowerCase().contains(search) ||
+          menu.jenis.toLowerCase().contains(search) ||
           menu.category.toLowerCase().contains(search);
     }).toList();
   }

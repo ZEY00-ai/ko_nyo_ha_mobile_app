@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../data/menu_model.dart';
@@ -8,7 +9,8 @@ class MenuItemData {
   final String id;
   final String name;
   final String category; // 'makanan' atau 'minuman'
-  final String categoryDetail; // 'Makanan Berat', 'Camilan', 'Minuman Kopi', 'Minuman Segar'
+  final String
+  categoryDetail; // 'Makanan Berat', 'Camilan', 'Minuman Kopi', 'Minuman Segar'
   final int price;
   final int? originalPrice;
   final String description;
@@ -36,7 +38,7 @@ class MenuItemData {
   /// Konversi dari [MenuModel] milik Orang 2/7 ke data tampilan katalog pengunjung
   factory MenuItemData.fromMenuModel(MenuModel menu, {String? categoryDetail}) {
     final rawCategory = menu.category.trim();
-    final rawJenis = (menu.jenis ?? '').trim();
+    final rawJenis = menu.jenis.trim();
     final rawDetail = (categoryDetail ?? menu.categoryDetail ?? '').trim();
 
     final combined =
@@ -53,12 +55,16 @@ class MenuItemData {
                     ? rawCategory
                     : (isDrink ? 'Minuman Kopi' : 'Makanan Berat')));
 
+    final resolvedId = (menu.id != null && menu.id!.trim().isNotEmpty)
+        ? menu.id!
+        : menu.name.hashCode.toString();
+
     return MenuItemData(
-      id: menu.externalId ?? (menu.id ?? menu.name.hashCode).toString(),
+      id: resolvedId,
       name: menu.name.isNotEmpty ? menu.name : 'Menu KoNyoHa',
       category: isDrink ? 'minuman' : 'makanan',
       categoryDetail: resolvedDetail,
-      price: menu.price.round(),
+      price: menu.price,
       originalPrice: menu.originalPrice?.round(),
       description: menu.description,
       imageUrl: menu.imageUrl ?? '',
@@ -297,10 +303,10 @@ class MenuCard extends StatelessWidget {
                 color: !item.isAvailable
                     ? const Color(0xFF424242)
                     : badgeText == 'Terlaris'
-                        ? AppTheme.primaryMaroon
-                        : (badgeText == 'Signature'
-                            ? AppTheme.primaryDarkMaroon
-                            : const Color(0xFF8B4513)),
+                    ? AppTheme.primaryMaroon
+                    : (badgeText == 'Signature'
+                          ? AppTheme.primaryDarkMaroon
+                          : const Color(0xFF8B4513)),
                 borderRadius: BorderRadius.circular(6),
                 boxShadow: const [
                   BoxShadow(
@@ -413,11 +419,7 @@ class MenuCard extends StatelessWidget {
                   color: AppTheme.primaryMaroon,
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
-                  Icons.add,
-                  size: 14,
-                  color: Colors.white,
-                ),
+                child: const Icon(Icons.add, size: 14, color: Colors.white),
               ),
             ),
           ],
@@ -438,11 +440,7 @@ class MenuCard extends StatelessWidget {
         child: const Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.add_rounded,
-              size: 16,
-              color: AppTheme.primaryMaroon,
-            ),
+            Icon(Icons.add_rounded, size: 16, color: AppTheme.primaryMaroon),
             SizedBox(width: 3),
             Text(
               'Tambah',

@@ -157,7 +157,7 @@ class MenuProvider extends ChangeNotifier {
   }
 
   // Menghapus menu (pemilik)
-  Future<bool> deleteMenu(int id) async {
+  Future<bool> deleteMenu(String id) async {
     try {
       _error = null;
 
