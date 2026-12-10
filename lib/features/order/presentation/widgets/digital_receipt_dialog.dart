@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:ko_nyo_ha_mobile_app/core/utils/currency_formatter.dart';
 
 class DigitalReceiptDialog extends StatelessWidget {
   const DigitalReceiptDialog({
@@ -42,7 +43,7 @@ class DigitalReceiptDialog extends StatelessWidget {
             children: [
               _ReceiptBrand(),
               const SizedBox(height: 18),
-              _PaidBadge(),
+              _TransactionStatusBadge(status: '${order['status'] ?? ''}'),
               const SizedBox(height: 16),
               _ReceiptInfoRow(label: 'Nomor transaksi', value: orderId),
               _ReceiptInfoRow(
@@ -108,7 +109,7 @@ class DigitalReceiptDialog extends StatelessWidget {
               ),
               _ReceiptInfoRow(
                 label: 'Total pembayaran',
-                value: _formatRupiah(_asDouble(order['total_price'])),
+                value: formatRupiah(_asDouble(order['total_price'])),
                 emphasized: true,
               ),
               if (_hasValue(order['notes'])) ...[
@@ -154,25 +155,53 @@ class _ReceiptBrand extends StatelessWidget {
   }
 }
 
-class _PaidBadge extends StatelessWidget {
+class _TransactionStatusBadge extends StatelessWidget {
+  const _TransactionStatusBadge({required this.status});
+
+  final String status;
+
   @override
   Widget build(BuildContext context) {
     final color = Theme.of(context).colorScheme;
+    final normalizedStatus = status.toLowerCase();
+    final isCancelled = normalizedStatus == 'cancelled';
+    final isCompleted = normalizedStatus == 'completed';
+    final backgroundColor = isCancelled
+        ? color.errorContainer
+        : isCompleted
+        ? color.primaryContainer
+        : color.secondaryContainer;
+    final foregroundColor = isCancelled
+        ? color.onErrorContainer
+        : isCompleted
+        ? color.onPrimaryContainer
+        : color.onSecondaryContainer;
+    final label = switch (normalizedStatus) {
+      'completed' => 'PEMBAYARAN LUNAS',
+      'processing' => 'PESANAN DIPROSES',
+      'pending' => 'MENUNGGU PEMBAYARAN',
+      'cancelled' => 'TRANSAKSI DIBATALKAN',
+      _ => status.isEmpty ? 'STATUS TIDAK DIKETAHUI' : status.toUpperCase(),
+    };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(
-        color: color.primaryContainer,
+        color: backgroundColor,
         borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.check_circle, size: 18, color: color.onPrimaryContainer),
+          Icon(
+            isCompleted ? Icons.check_circle : Icons.info_outline,
+            size: 18,
+            color: foregroundColor,
+          ),
           const SizedBox(width: 7),
           Text(
-            'PEMBAYARAN LUNAS',
+            label,
             style: TextStyle(
-              color: color.onPrimaryContainer,
+              color: foregroundColor,
               fontWeight: FontWeight.bold,
               letterSpacing: 0.4,
             ),
@@ -257,7 +286,7 @@ class _ReceiptItem extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Text(_formatRupiah(subtotal)),
+              Text(formatRupiah(subtotal)),
             ],
           ),
           if (customizations.isNotEmpty) ...[
@@ -388,14 +417,6 @@ String _formatDate(dynamic value) {
   if (date == null) return '-';
   return '${_twoDigits(date.day)}/${_twoDigits(date.month)}/${date.year} '
       '${_twoDigits(date.hour)}:${_twoDigits(date.minute)}';
-}
-
-String _formatRupiah(double value) {
-  final formatted = value.round().toString().replaceAllMapped(
-    RegExp(r'\B(?=(\d{3})+(?!\d))'),
-    (_) => '.',
-  );
-  return 'Rp $formatted';
 }
 
 String _twoDigits(int value) => value.toString().padLeft(2, '0');
