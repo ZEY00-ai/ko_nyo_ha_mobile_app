@@ -1,31 +1,31 @@
 class MenuModel {
-  final int? id;
+  final String? id;
   final String name;
-  final String description;
-  final double price;
-  final String? imageUrl;
   final String category;
+  final String jenis;
+  final int price;
+  final String? imageUrl;
   final bool isAvailable;
 
   const MenuModel({
     this.id,
     required this.name,
-    required this.description,
+    required this.category,
+    this.jenis = '',
     required this.price,
     this.imageUrl,
-    required this.category,
     this.isAvailable = true,
   });
 
   // Mengubah data dari Supabase menjadi object MenuModel
   factory MenuModel.fromJson(Map<String, dynamic> json) {
     return MenuModel(
-      id: json['id'] as int?,
+      id: json['id'] as String?,
       name: json['name'] ?? '',
-      description: json['description'] ?? '',
-      price: (json['price'] as num).toDouble(),
-      imageUrl: json['image_url'],
       category: json['category'] ?? '',
+      jenis: json['jenis'] ?? '',
+      price: (json['price'] as num).toInt(),
+      imageUrl: json['image_url'],
       isAvailable: json['is_available'] ?? true,
     );
   }
@@ -34,32 +34,39 @@ class MenuModel {
   Map<String, dynamic> toJson() {
     return {
       'name': name,
-      'description': description,
+      'category': category,
+      'jenis': jenis,
       'price': price,
       'image_url': imageUrl,
-      'category': category,
       'is_available': isAvailable,
     };
   }
 
   // Membuat salinan menu dengan perubahan tertentu
   MenuModel copyWith({
-    int? id,
+    String? id,
     String? name,
-    String? description,
-    double? price,
-    String? imageUrl,
     String? category,
+    String? jenis,
+    int? price,
+    String? imageUrl,
     bool? isAvailable,
   }) {
     return MenuModel(
       id: id ?? this.id,
       name: name ?? this.name,
-      description: description ?? this.description,
+      category: category ?? this.category,
+      jenis: jenis ?? this.jenis,
       price: price ?? this.price,
       imageUrl: imageUrl ?? this.imageUrl,
-      category: category ?? this.category,
       isAvailable: isAvailable ?? this.isAvailable,
     );
   }
+
+  // Tabel belum punya kolom hpp, jadi HPP diestimasi 42% dari harga.
+  int get effectiveHpp => (price * 0.42).round();
+
+  int get profit => price - effectiveHpp;
+
+  double get margin => price <= 0 ? 0 : profit / price * 100;
 }

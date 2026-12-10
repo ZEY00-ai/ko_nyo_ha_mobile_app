@@ -12,7 +12,7 @@ import 'package:ko_nyo_ha_mobile_app/features/auth/presentation/widgets/logout_b
 /// - orders      : id, created_at, status, payment_method, total_price
 ///                 (total juga dicari di total_amount / total / grand_total)
 /// - order_items : order_id, menu_id, quantity (atau qty), relasi ke menus
-/// - menus       : id, name, price, image_url, is_available
+/// - menus       : id, name, price, image_url (lewat relasi order_items)
 class OwnerDashboardScreen extends StatefulWidget {
   /// Nama owner untuk sapaan. Kalau kosong, diambil dari akun yang login.
   final String? ownerName;
@@ -30,10 +30,24 @@ class OwnerDashboardScreen extends StatefulWidget {
   State<OwnerDashboardScreen> createState() => _OwnerDashboardScreenState();
 }
 
+/// Hasil agregasi penjualan per menu.
+class _TopMenu {
+  final String name;
+  final String image;
+  int qty = 0;
+  int revenue = 0;
+
+  _TopMenu(this.name, this.image);
+}
+
 class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
+  // ---------------------------------------------------------------- konstanta
   static const Color _mintSoft = Color(0xFFEAF7F0);
   static const Color _dangerSoft = Color(0xFFFEE2E2);
+  static const Color _indigo = Color(0xFF4F46E5);
+  static const Color _indigoSoft = Color(0xFFEEF2FF);
   static const Color _orange = Color(0xFFF59E0B);
+  static const Color _track = Color(0xFFE5E7EB);
   static const Color _border = AppTheme.borderGrey;
 
   static const double _costRatio = 0.42; // estimasi HPP = 42% dari harga jual
@@ -41,6 +55,12 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   static const int _lastHour = 21;
 
   static const _tabs = ['Hari Ini', 'Minggu Ini', 'Bulan Ini', 'Custom'];
+  static const _vsLabels = [
+    'vs kemarin',
+    'vs minggu lalu',
+    'vs bulan lalu',
+    'vs periode sebelumnya',
+  ];
   static const _months = [
     'Januari',
     'Februari',
@@ -56,6 +76,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     'Desember',
   ];
 
+  // ---------------------------------------------------------------- state
   SupabaseClient get _client => Supabase.instance.client;
 
   int _tab = 0;
@@ -65,7 +86,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   List<Map<String, dynamic>> _orders = [];
   List<Map<String, dynamic>> _prevOrders = [];
   List<Map<String, dynamic>> _items = [];
-  List<Map<String, dynamic>> _outMenus = [];
 
   @override
   void initState() {
@@ -73,7 +93,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     _load();
   }
 
-  // ---------------------------------------------------------------- range
+  // ---------------------------------------------------------------- periode
   DateTimeRange _range() {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
@@ -154,9 +174,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     final r = _range();
-    final len = r.end.difference(r.start);
-    final prevStart = r.start.subtract(len);
-    final warnings = <String>[];
+    final prevStart = r.start.subtract(r.end.difference(r.start));
 
     try {
       final res = await _client
@@ -168,36 +186,22 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
           .where((o) => !_isCancelled(o))
           .toList();
 
+      // pisahkan periode ini dan periode sebelumnya
       final cur = <Map<String, dynamic>>[];
       final prev = <Map<String, dynamic>>[];
       for (final o in all) {
         final t = _created(o);
         if (t == null) continue;
-        if (!t.isBefore(r.start)) {
-          cur.add(o);
-        } else {
-          prev.add(o);
-        }
+        (t.isBefore(r.start) ? prev : cur).add(o);
       }
 
       // item pesanan (kalau gagal, dashboard tetap tampil + ada peringatan)
       var items = <Map<String, dynamic>>[];
+      String? warning;
       try {
         items = await _fetchItems(cur.map((o) => o['id']).toList());
       } catch (e) {
-        warnings.add('order_items: ${_pgError(e)}');
-      }
-
-      var out = <Map<String, dynamic>>[];
-      try {
-        final rm = await _client
-            .from('menus')
-            .select('id, name, image_url, category')
-            .eq('is_available', false)
-            .limit(5);
-        out = List<Map<String, dynamic>>.from(rm);
-      } catch (e) {
-        warnings.add('menus: ${_pgError(e)}');
+        warning = 'order_items: ${_pgError(e)}';
       }
 
       if (!mounted) return;
@@ -205,35 +209,13 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
         _orders = cur;
         _prevOrders = prev;
         _items = items;
-        _outMenus = out;
         _loading = false;
       });
-      if (warnings.isNotEmpty) {
-        _snack('Sebagian data gagal dimuat -> ${warnings.join(' | ')}');
-      }
+      if (warning != null) _snack('Sebagian data gagal dimuat -> $warning');
     } catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
       _snack('Gagal memuat orders: ${_pgError(e)}');
-    }
-  }
-
-  Future<void> _restock(Map<String, dynamic> menu) async {
-    try {
-      final res = await _client
-          .from('menus')
-          .update({'is_available': true})
-          .eq('id', menu['id'])
-          .select();
-      if (res.isEmpty) {
-        throw 'Tidak ada baris yang berubah (cek policy RLS)';
-      }
-      if (!mounted) return;
-      _snack('${menu['name']} tersedia kembali di kasir');
-      await _load();
-    } catch (e) {
-      if (!mounted) return;
-      _snack('Gagal restock: ${_pgError(e)}');
     }
   }
 
@@ -321,19 +303,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     return '${n.day} ${_months[n.month - 1]} ${n.year}';
   }
 
-  String get _vsLabel {
-    switch (_tab) {
-      case 1:
-        return 'vs minggu lalu';
-      case 2:
-        return 'vs bulan lalu';
-      case 3:
-        return 'vs periode sebelumnya';
-      default:
-        return 'vs kemarin';
-    }
-  }
-
   // ---------------------------------------------------------------- build
   @override
   Widget build(BuildContext context) {
@@ -345,6 +314,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     final count = _orders.length;
     final avg = count == 0 ? 0 : (revenue / count).round();
     final profit = (revenue * (1 - _costRatio)).round();
+    final vs = _vsLabels[_tab];
 
     return Scaffold(
       backgroundColor: AppTheme.backgroundWhite,
@@ -370,8 +340,8 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                           title: 'OMSET ${_tabs[_tab].toUpperCase()}',
                           value: _rupiah(revenue),
                           sub: growth == null
-                              ? _vsLabel
-                              : '$_vsLabel ${_rupiah(prevRevenue)}',
+                              ? vs
+                              : '$vs ${_rupiah(prevRevenue)}',
                           badge: growth == null
                               ? null
                               : '${growth >= 0 ? '↗' : '↘'} ${growth.abs().toStringAsFixed(1)}%',
@@ -402,7 +372,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                           value: _rupiah(profit),
                           sub: 'HPP Bahan: ${_rupiah(revenue - profit)}',
                           badge: 'Margin ${((1 - _costRatio) * 100).round()}%',
-                          badgeGood: true,
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -411,10 +380,8 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                   ),
                   const SizedBox(height: 12),
                   _hourlyCard(),
-                  // const SizedBox(height: 12),
-                  // _stockCard(),
                   const SizedBox(height: 12),
-                  _topMenuCard(),
+                  _topMenuSection(),
                 ],
               ),
             ),
@@ -550,13 +517,103 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     );
   }
 
-  // ---------------------------------------------------------------- cards
-  BoxDecoration _box({Color? color, Color? border}) => BoxDecoration(
-    color: color ?? Colors.white,
+  // ---------------------------------------------------------------- komponen kecil
+  BoxDecoration _box() => BoxDecoration(
+    color: Colors.white,
     borderRadius: BorderRadius.circular(14),
-    border: Border.all(color: border ?? _border),
+    border: Border.all(color: _border),
   );
 
+  Widget _iconBox(IconData icon) => Container(
+    width: 26,
+    height: 26,
+    decoration: BoxDecoration(
+      color: AppTheme.primaryMaroon.withOpacity(0.08),
+      borderRadius: BorderRadius.circular(7),
+    ),
+    child: Icon(icon, size: 15, color: AppTheme.primaryMaroon),
+  );
+
+  Widget _badge(String text, Color bg, Color fg, {double size = 9}) =>
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: size,
+            fontWeight: FontWeight.w800,
+            color: fg,
+          ),
+        ),
+      );
+
+  Widget _bar(double value, double height) => ClipRRect(
+    borderRadius: BorderRadius.circular(4),
+    child: LinearProgressIndicator(
+      value: value,
+      minHeight: height,
+      backgroundColor: _track,
+      color: AppTheme.primaryMaroon,
+    ),
+  );
+
+  Widget _label(String text) => Text(
+    text,
+    style: const TextStyle(
+      fontSize: 9,
+      fontWeight: FontWeight.w800,
+      color: AppTheme.textSecondary,
+    ),
+  );
+
+  Widget _thumb(String url, double size) {
+    final fallback = Container(
+      width: size,
+      height: size,
+      color: AppTheme.primaryMaroon.withOpacity(0.08),
+      child: const Icon(
+        Icons.restaurant,
+        size: 18,
+        color: AppTheme.primaryMaroon,
+      ),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: url.isEmpty
+          ? fallback
+          : Image.network(
+              url,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => fallback,
+            ),
+    );
+  }
+
+  Widget _legend(Color c, String t) => Row(
+    children: [
+      Container(
+        width: 8,
+        height: 8,
+        decoration: BoxDecoration(
+          color: c,
+          borderRadius: BorderRadius.circular(2),
+        ),
+      ),
+      const SizedBox(width: 4),
+      Text(
+        t,
+        style: const TextStyle(fontSize: 9, color: AppTheme.textSecondary),
+      ),
+    ],
+  );
+
+  // ---------------------------------------------------------------- kartu statistik
   Widget _statCard({
     required IconData icon,
     required String title,
@@ -567,10 +624,10 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     bool neutralBadge = false,
   }) {
     final badgeBg = neutralBadge
-        ? const Color(0xFFEEF2FF)
+        ? _indigoSoft
         : (badgeGood ? _mintSoft : _dangerSoft);
     final badgeFg = neutralBadge
-        ? const Color(0xFF4F46E5)
+        ? _indigo
         : (badgeGood ? AppTheme.successColor : AppTheme.errorColor);
 
     return Container(
@@ -582,45 +639,12 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Container(
-                width: 26,
-                height: 26,
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryMaroon.withOpacity(0.08),
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                child: Icon(icon, size: 15, color: AppTheme.primaryMaroon),
-              ),
-              if (badge != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: badgeBg,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    badge,
-                    style: TextStyle(
-                      fontSize: 9,
-                      fontWeight: FontWeight.w800,
-                      color: badgeFg,
-                    ),
-                  ),
-                ),
+              _iconBox(icon),
+              if (badge != null) _badge(badge, badgeBg, badgeFg),
             ],
           ),
           const SizedBox(height: 8),
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 9,
-              fontWeight: FontWeight.w800,
-              color: AppTheme.textSecondary,
-            ),
-          ),
+          _label(title),
           const SizedBox(height: 2),
           FittedBox(
             fit: BoxFit.scaleDown,
@@ -670,45 +694,12 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Container(
-                width: 26,
-                height: 26,
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryMaroon.withOpacity(0.08),
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                child: const Icon(
-                  Icons.qr_code_2,
-                  size: 15,
-                  color: AppTheme.primaryMaroon,
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEEF2FF),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: const Text(
-                  'Non-Tunai Dominan',
-                  style: TextStyle(
-                    fontSize: 8,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF4F46E5),
-                  ),
-                ),
-              ),
+              _iconBox(Icons.qr_code_2),
+              _badge('Non-Tunai Dominan', _indigoSoft, _indigo, size: 8),
             ],
           ),
           const SizedBox(height: 8),
-          const Text(
-            'METODE BAYAR',
-            style: TextStyle(
-              fontSize: 9,
-              fontWeight: FontWeight.w800,
-              color: AppTheme.textSecondary,
-            ),
-          ),
+          _label('METODE BAYAR'),
           const SizedBox(height: 2),
           Text.rich(
             TextSpan(
@@ -732,23 +723,17 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: total == 0 ? 0 : qrisPct / 100,
-              minHeight: 6,
-              backgroundColor: const Color(0xFFE5E7EB),
-              color: AppTheme.primaryMaroon,
-            ),
-          ),
+          _bar(total == 0 ? 0 : qrisPct / 100, 6),
         ],
       ),
     );
   }
 
-  // ---------------------------------------------------------------- chart
+  // ---------------------------------------------------------------- grafik per jam
   Widget _hourlyCard() {
     const n = _lastHour - _firstHour + 1;
+    const chartH = 86.0;
+
     final byHour = List<double>.filled(n, 0);
     for (final o in _orders) {
       final t = _created(o);
@@ -762,8 +747,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
       ..sort((a, b) => byHour[b].compareTo(byHour[a]));
     final peak = maxV > 0 ? idx[0] : -1;
     final second = (maxV > 0 && byHour[idx[1]] > 0) ? idx[1] : -1;
-
-    const chartH = 86.0;
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -890,171 +873,32 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     );
   }
 
-  Widget _legend(Color c, String t) => Row(
-    children: [
-      Container(
-        width: 8,
-        height: 8,
-        decoration: BoxDecoration(
-          color: c,
-          borderRadius: BorderRadius.circular(2),
+  // ---------------------------------------------------------------- top menu
+  List<_TopMenu> _topMenus() {
+    final agg = <String, _TopMenu>{};
+    for (final it in _items) {
+      final menu = it['menus'] is Map ? it['menus'] as Map : const {};
+      final key = (it['menu_id'] ?? menu['name'] ?? '').toString();
+      if (key.isEmpty) continue;
+
+      final qty = _int(it['quantity'] ?? it['qty'] ?? 1);
+      final entry = agg.putIfAbsent(
+        key,
+        () => _TopMenu(
+          (menu['name'] ?? 'Menu').toString(),
+          (menu['image_url'] ?? '').toString(),
         ),
-      ),
-      const SizedBox(width: 4),
-      Text(
-        t,
-        style: const TextStyle(fontSize: 9, color: AppTheme.textSecondary),
-      ),
-    ],
-  );
-
-  // ---------------------------------------------------------------- stok
-  // Widget _stockCard() {
-  //   return Container(
-  //     padding: const EdgeInsets.all(14),
-  //     decoration: _box(
-  //       color: const Color(0xFFFFF5F5),
-  //       border: const Color(0xFFFAD4D4),
-  //     ),
-  //     child: Column(
-  //       crossAxisAlignment: CrossAxisAlignment.start,
-  //       children: [
-  //         // Row(
-  //         //   children: [
-  //         //     const Icon(
-  //         //       Icons.warning_amber_rounded,
-  //         //       size: 18,
-  //         //       color: AppTheme.errorColor,
-  //         //     ),
-  //         //     // const SizedBox(width: 6),
-  //         //     // const Expanded(
-  //         //     //   child: Text(
-  //         //     //     'Peringatan Stok Kritis Dapur',
-  //         //     //     style: TextStyle(
-  //         //     //       fontSize: 13.5,
-  //         //     //       fontWeight: FontWeight.w800,
-  //         //     //       color: AppTheme.errorColor,
-  //         //     //     ),
-  //         //     //   ),
-  //         //     // ),
-  //         //     Container(
-  //         //       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-  //         //       decoration: BoxDecoration(
-  //         //         color: AppTheme.errorColor,
-  //         //         borderRadius: BorderRadius.circular(10),
-  //         //       ),
-  //         //       child: Text(
-  //         //         '${_outMenus.length} Item',
-  //         //         style: const TextStyle(
-  //         //           fontSize: 9,
-  //         //           fontWeight: FontWeight.w800,
-  //         //           color: Colors.white,
-  //         //         ),
-  //         //       ),
-  //         //     ),
-  //         //   ],
-  //         // ),
-  //         const SizedBox(height: 10),
-  //         if (_outMenus.isEmpty)
-  //           const Padding(
-  //             padding: EdgeInsets.symmetric(vertical: 8),
-  //             child: Text(
-  //               'Semua menu tersedia. Stok aman.',
-  //               style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
-  //             ),
-  //           ),
-  //         for (final m in _outMenus) _stockRow(m),
-  //       ],
-  //     ),
-  //   );
-  // }
-
-  Widget _stockRow(Map<String, dynamic> m) {
-    final image = (m['image_url'] ?? '').toString();
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFFAD4D4)),
-      ),
-      child: Row(
-        children: [
-          _thumb(image, 38),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  (m['name'] ?? 'Menu').toString(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-                const Text(
-                  'Stok habis di kasir',
-                  style: TextStyle(fontSize: 10, color: AppTheme.errorColor),
-                ),
-              ],
-            ),
-          ),
-          SizedBox(
-            height: 30,
-            child: ElevatedButton(
-              onPressed: () => _restock(m),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryMaroon,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                textStyle: const TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              child: const Text('Restock'),
-            ),
-          ),
-        ],
-      ),
-    );
+      );
+      entry.qty += qty;
+      entry.revenue += qty * _int(menu['price']);
+    }
+    final list = agg.values.toList()..sort((a, b) => b.qty.compareTo(a.qty));
+    return list.take(3).toList();
   }
 
-  // ---------------------------------------------------------------- top menu
-  Widget _topMenuCard() {
-    // agregasi porsi per menu
-    final agg = <String, Map<String, dynamic>>{};
-    for (final it in _items) {
-      final key = (it['menu_id'] ?? it['menus']?['name'] ?? '').toString();
-      if (key.isEmpty) continue;
-      final qty = _int(it['quantity'] ?? it['qty'] ?? 1);
-      final menu = it['menus'] is Map ? it['menus'] as Map : const {};
-      final price = _int(menu['price']);
-      final e = agg.putIfAbsent(
-        key,
-        () => {
-          'name': menu['name'] ?? 'Menu',
-          'image': menu['image_url'] ?? '',
-          'qty': 0,
-          'revenue': 0,
-        },
-      );
-      e['qty'] = (e['qty'] as int) + qty;
-      e['revenue'] = (e['revenue'] as int) + qty * price;
-    }
-    final list = agg.values.toList()
-      ..sort((a, b) => (b['qty'] as int).compareTo(a['qty'] as int));
-    final top = list.take(3).toList();
-    final maxQty = top.isEmpty ? 1 : (top.first['qty'] as int);
+  Widget _topMenuSection() {
+    final top = _topMenus();
+    final maxQty = top.isEmpty ? 1 : top.first.qty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1093,98 +937,65 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
               ),
             ),
           ),
-        for (final m in top)
-          Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.all(10),
-            decoration: _box(),
-            child: Row(
-              children: [
-                _thumb(m['image'].toString(), 50),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        m['name'].toString(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Kontribusi ${_rupiah(m['revenue'] as int)}',
-                        style: const TextStyle(
-                          fontSize: 10,
-                          color: AppTheme.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
-                          value: (m['qty'] as int) / maxQty,
-                          minHeight: 5,
-                          backgroundColor: const Color(0xFFE5E7EB),
-                          color: AppTheme.primaryMaroon,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: _dangerSoft,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    '${m['qty']} Porsi',
-                    style: const TextStyle(
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w800,
-                      color: AppTheme.errorColor,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+        for (final m in top) _topMenuRow(m, maxQty),
       ],
     );
   }
 
-  Widget _thumb(String url, double size) {
-    final fallback = Container(
-      width: size,
-      height: size,
-      color: AppTheme.primaryMaroon.withOpacity(0.08),
-      child: const Icon(
-        Icons.restaurant,
-        size: 18,
-        color: AppTheme.primaryMaroon,
-      ),
-    );
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
-      child: url.isEmpty
-          ? fallback
-          : Image.network(
-              url,
-              width: size,
-              height: size,
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => fallback,
+  Widget _topMenuRow(_TopMenu m, int maxQty) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: _box(),
+      child: Row(
+        children: [
+          _thumb(m.image, 50),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  m.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Kontribusi ${_rupiah(m.revenue)}',
+                  style: const TextStyle(
+                    fontSize: 10,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                _bar(m.qty / maxQty, 5),
+              ],
             ),
+          ),
+          const SizedBox(width: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: _dangerSoft,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              '${m.qty} Porsi',
+              style: const TextStyle(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.errorColor,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
