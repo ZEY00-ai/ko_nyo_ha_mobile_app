@@ -4,15 +4,15 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 // ====== KOMPONEN TIM (sesuaikan path/nama jika berbeda) ======
 import 'package:ko_nyo_ha_mobile_app/core/theme/app_theme.dart';
 import 'package:ko_nyo_ha_mobile_app/shared/widgets/loading_widget.dart'; // LoadingWidget()
+import 'package:ko_nyo_ha_mobile_app/features/menu/data/menu_model.dart';
 
 /// Halaman Katalog & Menu Resto (Owner).
 ///
 /// Kolom tabel `menus` yang dipakai:
 /// id, name, category, jenis, price, image_url, is_available.
-/// Kolom opsional (hpp, badge, stock_note) dipakai kalau suatu saat ditambahkan.
 class ManageMenuScreen extends StatefulWidget {
-  final void Function(Map<String, dynamic> menu)? onEditMenu;
-  final void Function(Map<String, dynamic> menu)? onOpenRecipe;
+  final void Function(MenuModel menu)? onEditMenu;
+  final void Function(MenuModel menu)? onOpenRecipe;
   final VoidCallback? onAddMenu;
   final VoidCallback? onNotificationTap;
 
@@ -37,7 +37,7 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
   static const Color _border = AppTheme.borderGrey;
 
   final _searchController = TextEditingController();
-  List<Map<String, dynamic>> _menus = [];
+  List<MenuModel> _menus = [];
   bool _isLoading = true;
   String _query = '';
   String _selectedCategory = 'Semua Menu';
@@ -77,7 +77,9 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
           .order('name', ascending: true);
       if (!mounted) return;
       setState(() {
-        _menus = List<Map<String, dynamic>>.from(res);
+        _menus = (res as List)
+            .map((e) => MenuModel.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
         _isLoading = false;
       });
     } on PostgrestException catch (e) {
@@ -91,28 +93,30 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
     }
   }
 
-  Future<void> _setAvailable(Map<String, dynamic> menu, bool value) async {
-    final prev = menu['is_available'] == true;
-    setState(() => menu['is_available'] = value);
+  Future<void> _setAvailable(MenuModel menu, bool value) async {
+    final i = _menus.indexWhere((m) => m.id == menu.id);
+    if (i == -1) return;
+    final prev = _menus[i];
+    setState(() => _menus[i] = prev.copyWith(isAvailable: value));
     try {
       final res = await _client
           .from(_menusTable)
           .update({'is_available': value})
-          .eq('id', menu['id'])
+          .eq('id', menu.id!)
           .select();
       if (res.isEmpty) {
         throw 'Tidak ada baris yang berubah (cek policy RLS)';
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() => menu['is_available'] = prev);
+      setState(() => _menus[i] = prev);
       _snack('Gagal memperbarui stok: $e');
     }
   }
 
   // ---------------------------------------------------------------- CRUD
-  Future<void> _openForm({Map<String, dynamic>? menu}) async {
-    final result = await showModalBottomSheet<Map<String, dynamic>>(
+  Future<void> _openForm({MenuModel? menu}) async {
+    final result = await showModalBottomSheet<MenuModel>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
@@ -127,14 +131,14 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
     setState(() => _isLoading = true);
     try {
       if (menu == null) {
-        await _client.from(_menusTable).insert(result).select();
+        await _client.from(_menusTable).insert(result.toJson()).select();
         if (!mounted) return;
         _snack('Menu berhasil ditambahkan');
       } else {
         final res = await _client
             .from(_menusTable)
-            .update(result)
-            .eq('id', menu['id'])
+            .update(result.toJson())
+            .eq('id', menu.id!)
             .select();
         if (res.isEmpty) {
           throw 'Tidak ada baris yang berubah (cek policy RLS)';
@@ -154,12 +158,12 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
     }
   }
 
-  Future<void> _deleteMenu(Map<String, dynamic> menu) async {
+  Future<void> _deleteMenu(MenuModel menu) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Hapus menu?'),
-        content: Text('"${menu['name']}" akan dihapus permanen.'),
+        content: Text('"${menu.name}" akan dihapus permanen.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -179,7 +183,7 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
       final res = await _client
           .from(_menusTable)
           .delete()
-          .eq('id', menu['id'])
+          .eq('id', menu.id!)
           .select();
       if (res.isEmpty) {
         throw 'Tidak ada baris yang terhapus (cek policy RLS)';
@@ -204,11 +208,6 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
   }
 
   // ---------------------------------------------------------------- helper
-  int _int(dynamic v) {
-    if (v is int) return v;
-    if (v is num) return v.toInt();
-    return int.tryParse(v?.toString() ?? '') ?? 0;
-  }
 
   // Format Rupiah lokal: 15000 -> "Rp 15.000"
   String _rupiah(int amount) {
@@ -221,44 +220,28 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
     return '${amount < 0 ? '-' : ''}Rp ${buf.toString()}';
   }
 
-  int _hpp(Map<String, dynamic> m) {
-    final real = _int(m['hpp']);
-    return real > 0 ? real : (_int(m['price']) * 0.42).round();
-  }
-
-  double _margin(Map<String, dynamic> m) {
-    final p = _int(m['price']);
-    if (p <= 0) return 0;
-    return (p - _hpp(m)) / p * 100;
-  }
-
-  List<Map<String, dynamic>> get _filtered {
+  List<MenuModel> get _filtered {
     final q = _query.trim().toLowerCase();
     final list = _menus.where((m) {
       final okCat =
-          _selectedCategory == 'Semua Menu' ||
-          m['category'] == _selectedCategory;
+          _selectedCategory == 'Semua Menu' || m.category == _selectedCategory;
       final okQ =
           q.isEmpty ||
-          '${m['name']} ${m['category']} ${m['jenis']}'.toLowerCase().contains(
-            q,
-          );
+          '${m.name} ${m.category} ${m.jenis}'.toLowerCase().contains(q);
       return okCat && okQ;
     }).toList();
 
     list.sort((a, b) {
       int r;
       if (_sortBy == 'Harga Tertinggi') {
-        r = _int(b['price']).compareTo(_int(a['price']));
+        r = b.price.compareTo(a.price);
       } else if (_sortBy == 'Harga Terendah') {
-        r = _int(a['price']).compareTo(_int(b['price']));
+        r = a.price.compareTo(b.price);
       } else {
-        r = _margin(b).compareTo(_margin(a));
+        r = b.margin.compareTo(a.margin);
       }
       if (r != 0) return r;
-      return '${a['name']}'.toLowerCase().compareTo(
-        '${b['name']}'.toLowerCase(),
-      );
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
     });
     return list;
   }
@@ -266,11 +249,11 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
   // ---------------------------------------------------------------- build
   @override
   Widget build(BuildContext context) {
-    final active = _menus.where((m) => m['is_available'] == true).length;
+    final active = _menus.where((m) => m.isAvailable).length;
     final out = _menus.length - active;
     final avg = _menus.isEmpty
         ? 0.0
-        : _menus.map(_margin).reduce((a, b) => a + b) / _menus.length;
+        : _menus.map((m) => m.margin).reduce((a, b) => a + b) / _menus.length;
 
     final items = _filtered;
 
@@ -489,7 +472,7 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
           final sel = _selectedCategory == c;
           final count = c == 'Semua Menu'
               ? _menus.length
-              : _menus.where((m) => m['category'] == c).length;
+              : _menus.where((m) => m.category == c).length;
           return InkWell(
             borderRadius: BorderRadius.circular(20),
             onTap: () => setState(() => _selectedCategory = c),
@@ -596,18 +579,18 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
   }
 
   // ---------------------------------------------------------------- card
-  Widget _menuCard(Map<String, dynamic> m) {
-    final available = m['is_available'] == true;
-    final name = (m['name'] ?? 'Menu').toString();
-    final category = (m['category'] ?? 'Umum').toString();
-    final sku = (m['jenis'] ?? '').toString().toUpperCase();
-    final badge = (m['badge'] ?? '').toString();
-    final note = (m['stock_note'] ?? '').toString();
-    final image = (m['image_url'] ?? '').toString();
-    final price = _int(m['price']);
-    final hpp = _hpp(m);
-    final profit = price - hpp;
-    final margin = _margin(m);
+  Widget _menuCard(MenuModel m) {
+    final available = m.isAvailable;
+    final name = m.name;
+    final category = m.category.isEmpty ? 'Umum' : m.category;
+    final sku = m.jenis.toUpperCase();
+    final badge = ''; // tabel tidak punya kolom badge
+    final note = ''; // tabel tidak punya kolom stock_note
+    final image = m.imageUrl ?? '';
+    final price = m.price;
+    final hpp = m.effectiveHpp;
+    final profit = m.profit;
+    final margin = m.margin;
 
     final badgeText = !available ? 'HABIS' : badge;
 
@@ -888,7 +871,7 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
 
 /// Form tambah / edit menu (bottom sheet).
 class _MenuFormSheet extends StatefulWidget {
-  final Map<String, dynamic>? menu;
+  final MenuModel? menu;
   final List<String> categories;
 
   const _MenuFormSheet({this.menu, required this.categories});
@@ -912,18 +895,15 @@ class _MenuFormSheetState extends State<_MenuFormSheet> {
   void initState() {
     super.initState();
     final m = widget.menu;
-    _name = TextEditingController(text: m?['name']?.toString() ?? '');
-    _jenis = TextEditingController(text: m?['jenis']?.toString() ?? '');
-    final p = m?['price'];
-    _price = TextEditingController(
-      text: p == null ? '' : (p is num ? p.toInt().toString() : '$p'),
-    );
-    _image = TextEditingController(text: m?['image_url']?.toString() ?? '');
-    final cat = m?['category']?.toString();
+    _name = TextEditingController(text: m?.name ?? '');
+    _jenis = TextEditingController(text: m?.jenis ?? '');
+    _price = TextEditingController(text: m == null ? '' : '${m.price}');
+    _image = TextEditingController(text: m?.imageUrl ?? '');
+    final cat = m?.category;
     _category = widget.categories.contains(cat)
         ? cat!
         : widget.categories.first;
-    _available = m == null ? true : m['is_available'] == true;
+    _available = m?.isAvailable ?? true;
   }
 
   @override
@@ -937,14 +917,18 @@ class _MenuFormSheetState extends State<_MenuFormSheet> {
 
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
-    Navigator.pop(context, {
-      'name': _name.text.trim(),
-      'category': _category,
-      'jenis': _jenis.text.trim(),
-      'price': int.parse(_price.text.trim()),
-      'image_url': _image.text.trim().isEmpty ? null : _image.text.trim(),
-      'is_available': _available,
-    });
+    Navigator.pop(
+      context,
+      MenuModel(
+        id: widget.menu?.id,
+        name: _name.text.trim(),
+        category: _category,
+        jenis: _jenis.text.trim(),
+        price: int.parse(_price.text.trim()),
+        imageUrl: _image.text.trim().isEmpty ? null : _image.text.trim(),
+        isAvailable: _available,
+      ),
+    );
   }
 
   @override
