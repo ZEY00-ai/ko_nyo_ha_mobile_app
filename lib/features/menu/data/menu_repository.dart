@@ -43,6 +43,18 @@ class MenuRepository {
     return MenuModel.fromJson(response);
   }
 
+  // Mengubah status ketersediaan menu (switch cepat)
+  Future<MenuModel> updateAvailability(int id, bool isAvailable) async {
+    final response = await _client
+        .from(SupabaseConstants.menusTable)
+        .update({'is_available': isAvailable})
+        .eq('id', id)
+        .select()
+        .single();
+
+    return MenuModel.fromJson(response);
+  }
+
   // Menghapus menu
   Future<void> deleteMenu(int id) async {
     await _client.from(SupabaseConstants.menusTable).delete().eq('id', id);

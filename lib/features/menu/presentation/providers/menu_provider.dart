@@ -12,7 +12,7 @@ class MenuProvider extends ChangeNotifier {
   bool _isLoading = false;
   String? _error;
 
-  // Mengambil daftar menu
+  // Mengambil daftar menu terfilter
   List<MenuModel> get menus => _filteredMenus;
 
   // Mengambil seluruh daftar menu
@@ -63,14 +63,12 @@ class MenuProvider extends ChangeNotifier {
     }
   }
 
-  // Menambahkan menu (pemilik)
+  // Menambahkan menu (pemilik) -> otomatis refresh
   Future<bool> addMenu(MenuModel menu) async {
     try {
       _error = null;
-
       await _repository.addMenu(menu);
       await fetchMenus();
-
       return true;
     } catch (e) {
       _error = e.toString();
@@ -79,14 +77,12 @@ class MenuProvider extends ChangeNotifier {
     }
   }
 
-  // Mengubah menu (pemilik)
+  // Mengubah menu (pemilik) -> otomatis refresh
   Future<bool> updateMenu(MenuModel menu) async {
     try {
       _error = null;
-
       await _repository.updateMenu(menu);
       await fetchMenus();
-
       return true;
     } catch (e) {
       _error = e.toString();
@@ -95,14 +91,40 @@ class MenuProvider extends ChangeNotifier {
     }
   }
 
-  // Menghapus menu (pemilik)
+  // Switch cepat status is_available dari daftar menu -> otomatis refresh
+  Future<bool> toggleAvailability(MenuModel menu, bool isAvailable) async {
+    if (menu.id == null) return false;
+
+    final index = _menus.indexWhere((m) => m.id == menu.id);
+    final previous = index != -1 ? _menus[index] : menu;
+
+    // Optimistic update agar switch langsung responsif di UI
+    if (index != -1) {
+      _menus[index] = previous.copyWith(isAvailable: isAvailable);
+      notifyListeners();
+    }
+
+    try {
+      _error = null;
+      await _repository.updateAvailability(menu.id!, isAvailable);
+      await fetchMenus();
+      return true;
+    } catch (e) {
+      if (index != -1) {
+        _menus[index] = previous;
+      }
+      _error = e.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
+  // Menghapus menu (pemilik) -> otomatis refresh
   Future<bool> deleteMenu(int id) async {
     try {
       _error = null;
-
       await _repository.deleteMenu(id);
       await fetchMenus();
-
       return true;
     } catch (e) {
       _error = e.toString();
