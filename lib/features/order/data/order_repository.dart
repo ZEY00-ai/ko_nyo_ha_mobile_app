@@ -62,10 +62,41 @@ class OrderRepository {
         .toList();
   }
 
-  Future<void> updateStatus(String orderId, String status) async {
-    await _db
+  Stream<List<OrderModel>> watchOrders() {
+    return _db
+        .from(SupabaseConstants.ordersTable)
+        .stream(primaryKey: ['id'])
+        .order('created_at', ascending: false)
+        .asyncMap((_) => getOrders());
+  }
+
+  Future<void> updateStatus(
+    String orderId,
+    String status, {
+    required String expectedStatus,
+  }) async {
+    final allowedStatuses = switch (expectedStatus) {
+      'pending' => const ['processing'],
+      'processing' => const ['completed', 'cancelled'],
+      _ => const <String>[],
+    };
+    if (!allowedStatuses.contains(status)) {
+      throw StateError(
+        'Transisi status $expectedStatus ke $status tidak diizinkan.',
+      );
+    }
+
+    final updatedOrder = await _db
         .from(SupabaseConstants.ordersTable)
         .update({'status': status})
-        .eq('id', int.tryParse(orderId) ?? orderId);
+        .eq('id', int.tryParse(orderId) ?? orderId)
+        .eq('status', expectedStatus)
+        .select('id')
+        .maybeSingle();
+    if (updatedOrder == null) {
+      throw StateError(
+        'Status transaksi berubah atau transaksi tidak dapat diperbarui.',
+      );
+    }
   }
 }

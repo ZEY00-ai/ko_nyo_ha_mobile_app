@@ -1,35 +1,19 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'core/providers/supabase_provider.dart';
 import 'core/theme/app_theme.dart';
+import 'features/auth/data/auth_repository.dart';
+import 'features/auth/presentation/providers/auth_provider.dart';
+import 'features/auth/presentation/screens/login_screen.dart';
+import 'features/auth/presentation/widgets/logout_button.dart';
 import 'features/menu/presentation/screens/manage_menu_screen.dart';
 import 'features/order/presentation/screens/owner_dashboard_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
-  // Memuat konfigurasi dari file .env
-  await dotenv.load(fileName: '.env');
-
-  final supabaseUrl = dotenv.env['SUPABASE_URL'] ?? '';
-  final supabaseKey = dotenv.env['SUPABASE_ANON_KEY'] ?? '';
-
-  // Memastikan konfigurasi tidak kosong
-  if (supabaseUrl.isEmpty || supabaseKey.isEmpty) {
-    throw Exception('Supabase URL atau API Key belum terbaca dari file .env');
-  }
-
-  // Debug konfigurasi tanpa menampilkan API Key
-  debugPrint('Supabase URL tersedia: ${supabaseUrl.isNotEmpty}');
-  debugPrint('Supabase Key tersedia: ${supabaseKey.isNotEmpty}');
-  debugPrint(
-    'Menggunakan Publishable Key: ${supabaseKey.startsWith('sb_publishable_')}',
-  );
-
-  // Inisialisasi Supabase
-  await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseKey);
-
+  await SupabaseProvider.initialize();
   runApp(const KonyohaMenuApp());
 }
 
@@ -41,11 +25,45 @@ class KonyohaMenuApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'KONYOHA - Owner',
-      theme: AppTheme.lightTheme,
-      home: const OwnerShell(),
+    return ProviderScope(
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'KONYOHA - Owner',
+        theme: AppTheme.lightTheme,
+        home: const _OwnerRoleGate(),
+      ),
+    );
+  }
+}
+
+class _OwnerRoleGate extends ConsumerWidget {
+  const _OwnerRoleGate();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final authState = ref.watch(authProvider);
+    return authState.when(
+      loading: () =>
+          const Scaffold(body: Center(child: CircularProgressIndicator())),
+      error: (error, _) => Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text('Gagal memeriksa sesi pemilik: $error'),
+          ),
+        ),
+      ),
+      data: (staff) {
+        if (staff == null) return const LoginScreen();
+        if (staff.role != StaffRole.pemilik) {
+          return const Scaffold(
+            body: Center(
+              child: Text('Anda tidak memiliki akses ke halaman pemilik.'),
+            ),
+          );
+        }
+        return const OwnerShell();
+      },
     );
   }
 }
@@ -138,6 +156,7 @@ class _OwnerShellState extends State<OwnerShell> {
             icon: const Icon(Icons.notifications_none_rounded, size: 21),
             visualDensity: VisualDensity.compact,
           ),
+          const LogoutButton(color: AppTheme.primaryMaroon),
           CircleAvatar(
             radius: 15,
             backgroundColor: AppTheme.primaryMaroon.withOpacity(0.1),

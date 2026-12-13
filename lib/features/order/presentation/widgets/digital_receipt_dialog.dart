@@ -35,92 +35,111 @@ class DigitalReceiptDialog extends StatelessWidget {
           ),
         ],
       ),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _ReceiptBrand(),
-              const SizedBox(height: 18),
-              _TransactionStatusBadge(status: '${order['status'] ?? ''}'),
-              const SizedBox(height: 16),
-              _ReceiptInfoRow(label: 'Nomor transaksi', value: orderId),
-              _ReceiptInfoRow(
-                label: 'Tanggal',
-                value: _formatDate(order['created_at']),
-              ),
-              _ReceiptInfoRow(
-                label: 'Pelanggan',
-                value: '${order['customer_name'] ?? 'Pelanggan'}',
-              ),
-              if (_hasValue(order['customer_phone']))
+      content: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 460,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.65,
+        ),
+        child: SizedBox(
+          width: MediaQuery.sizeOf(context).width * 0.75,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const _ReceiptBrand(),
+                const SizedBox(height: 18),
+                _TransactionStatusBadge(status: '${order['status'] ?? ''}'),
+                const SizedBox(height: 16),
+                _ReceiptInfoRow(label: 'Nomor transaksi', value: orderId),
                 _ReceiptInfoRow(
-                  label: 'Telepon',
-                  value: '${order['customer_phone']}',
+                  label: 'Tanggal',
+                  value: _formatDate(order['created_at']),
                 ),
-              _ReceiptInfoRow(
-                label: 'Jenis pesanan',
-                value: _orderTypeLabel(order['order_type']),
-              ),
-              if (_hasValue(order['payment_method']))
                 _ReceiptInfoRow(
-                  label: 'Metode pembayaran',
-                  value: _humanize('${order['payment_method']}'),
+                  label: 'Pelanggan',
+                  value: '${order['customer_name'] ?? 'Pelanggan'}',
                 ),
-              if (_hasValue(order['cashier_name']) ||
-                  _hasValue(order['staff_name']))
+                if (_hasValue(order['customer_phone']))
+                  _ReceiptInfoRow(
+                    label: 'Telepon',
+                    value: '${order['customer_phone']}',
+                  ),
                 _ReceiptInfoRow(
-                  label: 'Kasir',
-                  value: '${order['cashier_name'] ?? order['staff_name']}',
+                  label: 'Jenis pesanan',
+                  value: _orderTypeLabel(order['order_type']),
                 ),
-              if (_hasValue(order['delivery_address'])) ...[
-                const SizedBox(height: 8),
-                _ReceiptInfoRow(
-                  label: 'Alamat pengantaran',
-                  value: '${order['delivery_address']}',
-                  alignValueTop: true,
+                if (_hasValue(order['payment_method']))
+                  _ReceiptInfoRow(
+                    label: 'Metode pembayaran',
+                    value: _humanize('${order['payment_method']}'),
+                  ),
+                if (_hasValue(order['cashier_name']) ||
+                    _hasValue(order['staff_name']))
+                  _ReceiptInfoRow(
+                    label: 'Kasir',
+                    value: '${order['cashier_name'] ?? order['staff_name']}',
+                  ),
+                if (_hasValue(order['delivery_address'])) ...[
+                  const SizedBox(height: 8),
+                  _ReceiptInfoRow(
+                    label: 'Alamat pengantaran',
+                    value: '${order['delivery_address']}',
+                    alignValueTop: true,
+                  ),
+                ],
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 14),
+                  child: Divider(height: 1),
                 ),
-              ],
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 14),
-                child: Divider(height: 1),
-              ),
-              Text(
-                'Rincian pesanan',
-                style: Theme.of(context).textTheme.titleSmall
-                    ?.copyWith(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 10),
-              if (items.isEmpty)
                 Text(
-                  'Rincian item tidak tersedia untuk transaksi ini.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                )
-              else
-                ...items.map((item) => _ReceiptItem(item: item)),
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: Divider(height: 1),
-              ),
-              _ReceiptInfoRow(
-                label: 'Jumlah item',
-                value: '${order['total_items'] ?? _totalQuantity(items)}',
-              ),
-              _ReceiptInfoRow(
-                label: 'Total pembayaran',
-                value: CurrencyFormatter.formatRupiah(_asDouble(order['total_price']).round()),
-                emphasized: true,
-              ),
-              if (_hasValue(order['notes'])) ...[
-                const SizedBox(height: 12),
+                  'Rincian pesanan',
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 10),
+                if (items.isEmpty)
+                  Text(
+                    'Rincian item tidak tersedia untuk transaksi ini.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  )
+                else
+                  ...items.map((item) => _ReceiptItem(item: item)),
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Divider(height: 1),
+                ),
                 _ReceiptInfoRow(
-                  label: 'Catatan pesanan',
-                  value: '${order['notes']}',
-                  alignValueTop: true,
+                  label: 'Jumlah item',
+                  value: '${order['total_items'] ?? _totalQuantity(items)}',
+                ),
+                _ReceiptInfoRow(
+                  label: 'Total pembayaran',
+                  value: CurrencyFormatter.formatRupiah(
+                    _asDouble(order['total_price']),
+                  ),
+                  emphasized: true,
+                ),
+                if (_hasValue(order['notes'])) ...[
+                  const SizedBox(height: 12),
+                  _ReceiptInfoRow(
+                    label: 'Catatan pesanan',
+                    value: '${order['notes']}',
+                    alignValueTop: true,
+                  ),
+                ],
+                const SizedBox(height: 18),
+                const Divider(height: 1),
+                const SizedBox(height: 14),
+                Text(
+                  'Terima kasih telah berkunjung ke Ko Nyo Ha Cafe!',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -136,18 +155,32 @@ class DigitalReceiptDialog extends StatelessWidget {
 }
 
 class _ReceiptBrand extends StatelessWidget {
+  const _ReceiptBrand();
+
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
+        CircleAvatar(
+          radius: 25,
+          backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+          child: Icon(
+            Icons.local_cafe_outlined,
+            color: Theme.of(context).colorScheme.onPrimaryContainer,
+            size: 28,
+          ),
+        ),
+        const SizedBox(height: 8),
         Text(
           'Ko Nyo Ha Cafe',
+          textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.titleLarge
               ?.copyWith(fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 2),
         Text(
           'Bukti pembayaran digital',
+          textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodySmall,
         ),
       ],
@@ -198,12 +231,16 @@ class _TransactionStatusBadge extends StatelessWidget {
             color: foregroundColor,
           ),
           const SizedBox(width: 7),
-          Text(
-            label,
-            style: TextStyle(
-              color: foregroundColor,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 0.4,
+          Flexible(
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              softWrap: true,
+              style: TextStyle(
+                color: foregroundColor,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.4,
+              ),
             ),
           ),
         ],
@@ -286,7 +323,13 @@ class _ReceiptItem extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Text(CurrencyFormatter.formatRupiah(subtotal.round())),
+              Flexible(
+                child: Text(
+                  CurrencyFormatter.formatRupiah(subtotal),
+                  textAlign: TextAlign.right,
+                  softWrap: true,
+                ),
+              ),
             ],
           ),
           if (customizations.isNotEmpty) ...[

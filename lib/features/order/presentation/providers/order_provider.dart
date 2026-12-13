@@ -10,11 +10,27 @@ final orderRepoProvider = Provider<OrderRepository>(
 
 final orderStatusFilterProvider = StateProvider<String>((ref) => 'all');
 
-final ordersProvider = FutureProvider<List<OrderModel>>(
-  (ref) => ref.watch(orderRepoProvider).getOrders(),
+final ordersProvider = StreamProvider<List<OrderModel>>(
+  (ref) => ref.watch(orderRepoProvider).watchOrders(),
 );
 
-Future<void> ubahStatusOrder(WidgetRef ref, String id, String status) async {
-  await ref.read(orderRepoProvider).updateStatus(id, status);
-  ref.invalidate(ordersProvider);
+Future<void> ubahStatusOrder(
+  WidgetRef ref,
+  OrderModel order,
+  String nextStatus,
+) async {
+  final allowedStatuses = switch (order.status) {
+    'pending' => const ['processing'],
+    'processing' => const ['completed', 'cancelled'],
+    _ => const <String>[],
+  };
+  if (!allowedStatuses.contains(nextStatus)) {
+    throw StateError(
+      'Transisi status ${order.status} ke $nextStatus tidak diizinkan.',
+    );
+  }
+
+  await ref
+      .read(orderRepoProvider)
+      .updateStatus(order.id, nextStatus, expectedStatus: order.status);
 }

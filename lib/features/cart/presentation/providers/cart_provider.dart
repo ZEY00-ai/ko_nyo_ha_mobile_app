@@ -141,21 +141,22 @@ class CartNotifier extends StateNotifier<CartState> {
     required String customerPhone,
     String? deliveryAddress,
   }) async {
-    if (state.items.isEmpty) return;
+    if (state.isSubmitting) {
+      throw StateError('Checkout sedang diproses.');
+    }
+    if (state.items.isEmpty) {
+      throw StateError('Keranjang masih kosong.');
+    }
 
     state = state.copyWith(isSubmitting: true);
 
     try {
       final isDelivery = state.effectiveIsDelivery;
-      final orderTypeLabel = isDelivery
-          ? 'Delivery (${deliveryAddress?.trim() ?? '-'})'
-          : 'Pickup';
+      if (isDelivery &&
+          (deliveryAddress == null || deliveryAddress.trim().isEmpty)) {
+        throw StateError('Alamat pengantaran wajib diisi.');
+      }
 
-      // Format informasi pelanggan agar tetap terbaca oleh kasir
-      final formattedCustomerName =
-          '${customerName.trim()} | ${customerPhone.trim()} | $orderTypeLabel';
-
-      // Konversi CartItemModel ke OrderItemModel milik Orang 5
       final orderItems = state.items.map((item) {
         final detailParts = <String>[
           '${item.temperature}, ${item.sugarLevel}',
@@ -163,9 +164,10 @@ class CartNotifier extends StateNotifier<CartState> {
         ];
 
         return OrderItemModel(
+          menuId: item.menuId,
           menuName: item.name,
           qty: item.quantity,
-          price: item.price.toInt(),
+          price: item.price.round(),
           note: detailParts.join(' - '),
         );
       }).toList();
@@ -173,12 +175,14 @@ class CartNotifier extends StateNotifier<CartState> {
       await ref
           .read(orderRepoProvider)
           .checkout(
-            customerName: formattedCustomerName,
-            totalPrice: state.totalPrice.toInt(),
+            customerName: customerName.trim(),
+            customerPhone: customerPhone.trim(),
+            orderType: isDelivery ? 'delivery' : 'take_away',
+            deliveryAddress: isDelivery ? deliveryAddress?.trim() : null,
+            totalPrice: state.totalPrice.round(),
             items: orderItems,
           );
 
-      // Refresh data pesanan agar dashboard kasir (Orang 5) langsung ter-update
       ref.invalidate(ordersProvider);
 
       clearCart();

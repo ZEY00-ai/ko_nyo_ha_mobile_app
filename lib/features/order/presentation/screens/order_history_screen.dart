@@ -1,18 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ko_nyo_ha_mobile_app/core/utils/currency_formatter.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../providers/order_provider.dart';
 import '../widgets/digital_receipt_dialog.dart';
 
-class OrderHistoryScreen extends StatefulWidget {
+class OrderHistoryScreen extends ConsumerStatefulWidget {
   const OrderHistoryScreen({super.key});
 
   @override
-  State<OrderHistoryScreen> createState() => _OrderHistoryScreenState();
+  ConsumerState<OrderHistoryScreen> createState() => _OrderHistoryScreenState();
 }
 
-class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
-  final SupabaseClient _client = Supabase.instance.client;
+class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
   final TextEditingController _searchController = TextEditingController();
 
   List<Map<String, dynamic>> _orders = [];
@@ -42,26 +42,36 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
     });
 
     try {
-      final orderRows = await _client
-          .from('orders')
-          .select()
-          .order('created_at', ascending: false);
-      final orders = orderRows
-          .map((row) => Map<String, dynamic>.from(row))
-          .toList();
-
-      List<Map<String, dynamic>> items = [];
-      final orderIds = orders
-          .map((order) => order['id'])
-          .where((id) => id != null)
-          .toList();
-      if (orderIds.isNotEmpty) {
-        final itemRows = await _client
-            .from('order_items')
-            .select('*, menus(name)')
-            .inFilter('order_id', orderIds);
-        items = itemRows.map((row) => Map<String, dynamic>.from(row)).toList();
-      }
+      ref.invalidate(ordersProvider);
+      final orderModels = await ref.read(ordersProvider.future);
+      final orders = orderModels.map((order) {
+        return <String, dynamic>{
+          'id': order.id,
+          'customer_name': order.customerName,
+          'customer_phone': order.customerPhone,
+          'order_type': order.orderType,
+          'delivery_address': order.deliveryAddress,
+          'total_items': order.items.fold<int>(
+            0,
+            (total, item) => total + item.qty,
+          ),
+          'total_price': order.totalPrice,
+          'status': order.status,
+          'created_at': order.createdAt?.toIso8601String(),
+        };
+      }).toList();
+      final items = <Map<String, dynamic>>[
+        for (final order in orderModels)
+          for (final item in order.items)
+            {
+              'order_id': order.id,
+              'menu_name': item.menuName,
+              'quantity': item.qty,
+              'price': item.price,
+              'subtotal': item.subtotal,
+              'customization': item.note,
+            },
+      ];
 
       if (!mounted) return;
       setState(() {

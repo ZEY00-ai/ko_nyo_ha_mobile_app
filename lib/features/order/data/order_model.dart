@@ -20,10 +20,17 @@ class OrderItemModel {
     final name = menu is Map && menu['name'] != null
         ? menu['name'].toString()
         : (map['menu_name'] ?? 'Item').toString();
-    final qty = (map['quantity'] ?? map['qty'] as num?)?.toInt() ?? 1;
-    final sub = (map['subtotal'] as num?)?.toInt();
+    final rawQuantity = map['quantity'] ?? map['qty'];
+    final qty = rawQuantity is num
+        ? rawQuantity.toInt()
+        : int.tryParse('$rawQuantity') ?? 1;
+    final rawSubtotal = map['subtotal'];
+    final sub = rawSubtotal is num
+        ? rawSubtotal.toInt()
+        : int.tryParse('$rawSubtotal');
+    final rawPrice = map['price'];
     final price =
-        (map['price'] as num?)?.toInt() ??
+        (rawPrice is num ? rawPrice.toInt() : int.tryParse('$rawPrice')) ??
         (sub != null && qty > 0 ? sub ~/ qty : 0);
 
     return OrderItemModel(
@@ -76,7 +83,7 @@ class OrderModel {
       customerPhone: map['customer_phone']?.toString(),
       orderType: (map['order_type'] ?? 'dine_in').toString(),
       deliveryAddress: map['delivery_address']?.toString(),
-      totalPrice: (map['total_price'] as num?)?.toInt() ?? 0,
+      totalPrice: _asInt(map['total_price']) ?? 0,
       status: (map['status'] ?? 'pending').toString(),
       createdAt: DateTime.tryParse('${map['created_at'] ?? ''}')?.toLocal(),
       items: rawItems
@@ -84,5 +91,10 @@ class OrderModel {
           .map((e) => OrderItemModel.fromMap(Map<String, dynamic>.from(e)))
           .toList(),
     );
+  }
+
+  static int? _asInt(dynamic value) {
+    if (value is num) return value.toInt();
+    return int.tryParse('$value');
   }
 }
