@@ -27,7 +27,7 @@ class CartState {
   bool get isDeliveryEligible =>
       DeliveryValidator.isEligibleForDelivery(totalItems);
 
-  bool get effectiveIsDelivery => isDeliveryEligible ? isDelivery : false;
+  bool get effectiveIsDelivery => isDeliveryEligible && isDelivery;
 
   CartState copyWith({
     List<CartItemModel>? items,
@@ -42,10 +42,43 @@ class CartState {
   }
 }
 
+/// Ringkasan pesanan untuk dialog sukses.
+/// Disalin sebelum keranjang dikosongkan.
+class CheckoutSummary {
+  final String customerName;
+  final String customerPhone;
+  final String? deliveryAddress; // null berarti Pickup
+  final List<CartItemModel> items;
+  final int totalItems;
+  final double totalPrice;
+
+  const CheckoutSummary({
+    required this.customerName,
+    required this.customerPhone,
+    required this.deliveryAddress,
+    required this.items,
+    required this.totalItems,
+    required this.totalPrice,
+  });
+
+  bool get isDelivery => deliveryAddress != null;
+}
+
 class CartNotifier extends StateNotifier<CartState> {
   CartNotifier() : super(const CartState());
 
+  /// ID unik: menu yang sama dengan kustomisasi sama akan digabung
+  String _buildId(
+    String menuId,
+    String temperature,
+    String sugarLevel,
+    String note,
+  ) {
+    return '${menuId}_${temperature}_${sugarLevel}_${note.trim()}';
+  }
+
   void setDelivery(bool value) {
+    if (state.isSubmitting) return;
     if (state.isDeliveryEligible) {
       state = state.copyWith(isDelivery: value);
     }
@@ -61,7 +94,10 @@ class CartNotifier extends StateNotifier<CartState> {
     String note = '',
     int quantity = 1,
   }) {
-    final customKey = '${menuId}_${temperature}_${sugarLevel}_${note.trim()}';
+    // Keranjang dikunci selama checkout agar item baru tidak ikut terhapus
+    if (state.isSubmitting || quantity <= 0) return;
+
+    final customKey = _buildId(menuId, temperature, sugarLevel, note);
     final updated = [...state.items];
     final existingIndex = updated.indexWhere((item) => item.id == customKey);
 
@@ -89,7 +125,51 @@ class CartNotifier extends StateNotifier<CartState> {
     _syncState(updated);
   }
 
+  /// Mengubah catatan/kustomisasi item. Jika hasilnya sama dengan item lain,
+  /// keduanya digabung.
+  void updateCustomization(
+    String id, {
+    String? temperature,
+    String? sugarLevel,
+    String? note,
+  }) {
+    if (state.isSubmitting) return;
+
+    final index = state.items.indexWhere((item) => item.id == id);
+    if (index < 0) return;
+
+    final old = state.items[index];
+    final newNote = (note ?? old.note).trim();
+    final newTemperature = temperature ?? old.temperature;
+    final newSugarLevel = sugarLevel ?? old.sugarLevel;
+    final newId = _buildId(old.menuId, newTemperature, newSugarLevel, newNote);
+
+    final edited = old.copyWith(
+      id: newId,
+      temperature: newTemperature,
+      sugarLevel: newSugarLevel,
+      note: newNote,
+    );
+
+    final updated = [...state.items];
+    final twinIndex = updated.indexWhere((item) => item.id == newId);
+
+    if (twinIndex >= 0 && twinIndex != index) {
+      final twin = updated[twinIndex];
+      updated[twinIndex] = twin.copyWith(
+        quantity: twin.quantity + old.quantity,
+      );
+      updated.removeAt(index);
+    } else {
+      updated[index] = edited;
+    }
+
+    _syncState(updated);
+  }
+
   void incrementQuantity(String id) {
+    if (state.isSubmitting) return;
+
     final updated = state.items.map((item) {
       if (item.id == id) {
         return item.copyWith(quantity: item.quantity + 1);
@@ -101,14 +181,14 @@ class CartNotifier extends StateNotifier<CartState> {
   }
 
   void decrementQuantity(String id) {
+    if (state.isSubmitting) return;
+
     final updated = <CartItemModel>[];
     for (final item in state.items) {
-      if (item.id == id) {
-        if (item.quantity > 1) {
-          updated.add(item.copyWith(quantity: item.quantity - 1));
-        }
-      } else {
+      if (item.id != id) {
         updated.add(item);
+      } else if (item.quantity > 1) {
+        updated.add(item.copyWith(quantity: item.quantity - 1));
       }
     }
 
@@ -116,17 +196,21 @@ class CartNotifier extends StateNotifier<CartState> {
   }
 
   void removeItem(String id) {
+    if (state.isSubmitting) return;
+
     final updated = state.items.where((item) => item.id != id).toList();
     _syncState(updated);
   }
 
+  /// Satu-satunya pintu perubahan item: di sinilah delivery di-reset
+  /// otomatis jika total turun menjadi <= 8.
   void _syncState(List<CartItemModel> updatedItems) {
     final newTotal = updatedItems.fold(0, (sum, item) => sum + item.quantity);
     final eligible = DeliveryValidator.isEligibleForDelivery(newTotal);
 
     state = state.copyWith(
       items: updatedItems,
-      isDelivery: eligible ? state.isDelivery : false,
+      isDelivery: eligible && state.isDelivery,
     );
   }
 
@@ -134,29 +218,39 @@ class CartNotifier extends StateNotifier<CartState> {
     state = const CartState();
   }
 
-  /// Menyelesaikan checkout dan mengirim pesanan ke OrderRepository (Orang 5)
-  Future<void> checkout({
+  /// Mengirim pesanan ke OrderRepository.
+  /// Mengembalikan null jika keranjang kosong atau checkout masih berjalan.
+  Future<CheckoutSummary?> checkout({
     required WidgetRef ref,
     required String customerName,
     required String customerPhone,
     String? deliveryAddress,
   }) async {
-    if (state.items.isEmpty) return;
+    // Penjaga double-submit
+    if (state.items.isEmpty || state.isSubmitting) return null;
 
     state = state.copyWith(isSubmitting: true);
 
     try {
       final isDelivery = state.effectiveIsDelivery;
-      final orderTypeLabel = isDelivery
-          ? 'Delivery (${deliveryAddress?.trim() ?? '-'})'
+      final summary = CheckoutSummary(
+        customerName: customerName.trim(),
+        customerPhone: DeliveryValidator.cleanPhone(customerPhone),
+        deliveryAddress: isDelivery ? (deliveryAddress?.trim() ?? '-') : null,
+        items: List.unmodifiable(state.items),
+        totalItems: state.totalItems,
+        totalPrice: state.totalPrice,
+      );
+
+      final orderTypeLabel = summary.isDelivery
+          ? 'Delivery (${summary.deliveryAddress})'
           : 'Pickup';
 
       // Format informasi pelanggan agar tetap terbaca oleh kasir
       final formattedCustomerName =
-          '${customerName.trim()} | ${customerPhone.trim()} | $orderTypeLabel';
+          '${summary.customerName} | ${summary.customerPhone} | $orderTypeLabel';
 
-      // Konversi CartItemModel ke OrderItemModel milik Orang 5
-      final orderItems = state.items.map((item) {
+      final orderItems = summary.items.map((item) {
         final detailParts = <String>[
           '${item.temperature}, ${item.sugarLevel}',
           if (item.note.trim().isNotEmpty) item.note.trim(),
@@ -174,14 +268,17 @@ class CartNotifier extends StateNotifier<CartState> {
           .read(orderRepoProvider)
           .checkout(
             customerName: formattedCustomerName,
-            totalPrice: state.totalPrice.toInt(),
+            totalPrice: summary.totalPrice.toInt(),
             items: orderItems,
           );
 
-      // Refresh data pesanan agar dashboard kasir (Orang 5) langsung ter-update
+      // Kosongkan dulu: pesanan sudah tersimpan, jangan sampai bisa terkirim lagi
+      clearCart();
+
+      // Refresh data pesanan agar dashboard kasir ter-update
       ref.invalidate(ordersProvider);
 
-      clearCart();
+      return summary;
     } finally {
       state = state.copyWith(isSubmitting: false);
     }
