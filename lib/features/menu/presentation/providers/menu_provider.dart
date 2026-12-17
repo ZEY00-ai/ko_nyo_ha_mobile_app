@@ -21,7 +21,7 @@ class MenuProvider extends ChangeNotifier {
   String? _error;
   String? _offlineMessage;
 
-  // Mengambil daftar menu
+  // Mengambil daftar menu terfilter
   List<MenuModel> get menus => _filteredMenus;
 
   // Mengambil seluruh daftar menu
@@ -125,14 +125,12 @@ class MenuProvider extends ChangeNotifier {
     }
   }
 
-  // Menambahkan menu (pemilik)
+  // Menambahkan menu (pemilik) -> otomatis refresh
   Future<bool> addMenu(MenuModel menu) async {
     try {
       _error = null;
-
       await _repository.addMenu(menu);
       await fetchMenus();
-
       return true;
     } catch (e) {
       _error = e.toString();
@@ -141,14 +139,12 @@ class MenuProvider extends ChangeNotifier {
     }
   }
 
-  // Mengubah menu (pemilik)
+  // Mengubah menu (pemilik) -> otomatis refresh
   Future<bool> updateMenu(MenuModel menu) async {
     try {
       _error = null;
-
       await _repository.updateMenu(menu);
       await fetchMenus();
-
       return true;
     } catch (e) {
       _error = e.toString();
@@ -161,10 +157,8 @@ class MenuProvider extends ChangeNotifier {
   Future<bool> deleteMenu(String id) async {
     try {
       _error = null;
-
       await _repository.deleteMenu(id);
       await fetchMenus();
-
       return true;
     } catch (e) {
       _error = e.toString();

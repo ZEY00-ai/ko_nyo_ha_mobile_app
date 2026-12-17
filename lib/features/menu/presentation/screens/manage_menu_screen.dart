@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:provider/provider.dart';
 
-// ====== KOMPONEN TIM (sesuaikan path/nama jika berbeda) ======
+import 'package:ko_nyo_ha_mobile_app/core/constants/app_constants.dart';
 import 'package:ko_nyo_ha_mobile_app/core/theme/app_theme.dart';
-import 'package:ko_nyo_ha_mobile_app/shared/widgets/loading_widget.dart'; // LoadingWidget()
 import 'package:ko_nyo_ha_mobile_app/features/menu/data/menu_model.dart';
+import 'package:ko_nyo_ha_mobile_app/features/menu/presentation/providers/menu_provider.dart';
+import 'package:ko_nyo_ha_mobile_app/features/menu/presentation/widgets/delete_menu_dialog.dart';
+import 'package:ko_nyo_ha_mobile_app/features/menu/presentation/widgets/manage_menu_card.dart';
+import 'package:ko_nyo_ha_mobile_app/features/menu/presentation/widgets/menu_form_modal.dart';
+import 'package:ko_nyo_ha_mobile_app/shared/widgets/loading_widget.dart';
 
 /// Halaman Katalog & Menu Resto (Owner).
-///
-/// Kolom tabel `menus` yang dipakai:
-/// id, name, category, jenis, price, image_url, is_available.
 class ManageMenuScreen extends StatefulWidget {
   final void Function(MenuModel menu)? onEditMenu;
   final void Function(MenuModel menu)? onOpenRecipe;
@@ -29,36 +30,20 @@ class ManageMenuScreen extends StatefulWidget {
 }
 
 class _ManageMenuScreenState extends State<ManageMenuScreen> {
-  // Warna utama & status diambil dari AppTheme (core/theme/app_theme.dart)
-  static const Color _mintSoft = Color(0xFFEAF7F0);
-  static const Color _mintText = AppTheme.successColor;
-  static const Color _dangerSoft = Color(0xFFFEE2E2);
-  static const Color _dangerText = AppTheme.errorColor;
-  static const Color _border = AppTheme.borderGrey;
-
   final _searchController = TextEditingController();
-  List<MenuModel> _menus = [];
-  bool _isLoading = true;
   String _query = '';
-  String _selectedCategory = 'Semua Menu';
-  String _sortBy = 'Paling Menguntungkan';
+  String _selectedCategory = 'Semua';
+  String _sortBy = 'Nama (A-Z)';
 
-  final _categories = const [
-    'Semua Menu',
-    'Makanan Berat',
-    'Minuman & Kopi',
-    'Camilan',
-  ];
-
-  static const String _menusTable = 'menus';
-
-  SupabaseClient get _client => Supabase.instance.client;
-  Color get _maroon => AppTheme.primaryMaroon;
+  List<String> get _filterCategories => ['Semua', ...AppConstants.categories];
 
   @override
   void initState() {
     super.initState();
-    _load();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.read<MenuProvider>().fetchMenus();
+    });
   }
 
   @override
@@ -67,139 +52,9 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
     super.dispose();
   }
 
-  // ---------------------------------------------------------------- data
-  Future<void> _load() async {
-    setState(() => _isLoading = true);
-    try {
-      final res = await _client
-          .from(_menusTable)
-          .select()
-          .order('name', ascending: true);
-      if (!mounted) return;
-      setState(() {
-        _menus = (res as List)
-            .map((e) => MenuModel.fromJson(Map<String, dynamic>.from(e)))
-            .toList();
-        _isLoading = false;
-      });
-    } on PostgrestException catch (e) {
-      if (!mounted) return;
-      setState(() => _isLoading = false);
-      _snack('Gagal memuat menu: ${e.message} (kode ${e.code})');
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _isLoading = false);
-      _snack('Gagal memuat data menu: $e');
-    }
-  }
-
-  Future<void> _setAvailable(MenuModel menu, bool value) async {
-    final i = _menus.indexWhere((m) => m.id == menu.id);
-    if (i == -1) return;
-    final prev = _menus[i];
-    setState(() => _menus[i] = prev.copyWith(isAvailable: value));
-    try {
-      final res = await _client
-          .from(_menusTable)
-          .update({'is_available': value})
-          .eq('id', menu.id!)
-          .select();
-      if (res.isEmpty) {
-        throw 'Tidak ada baris yang berubah (cek policy RLS)';
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _menus[i] = prev);
-      _snack('Gagal memperbarui stok: $e');
-    }
-  }
-
-  // ---------------------------------------------------------------- CRUD
-  Future<void> _openForm({MenuModel? menu}) async {
-    final result = await showModalBottomSheet<MenuModel>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) =>
-          _MenuFormSheet(menu: menu, categories: _categories.skip(1).toList()),
-    );
-    if (result == null || !mounted) return;
-
-    setState(() => _isLoading = true);
-    try {
-      if (menu == null) {
-        await _client.from(_menusTable).insert(result.toJson()).select();
-        if (!mounted) return;
-        _snack('Menu berhasil ditambahkan');
-      } else {
-        final res = await _client
-            .from(_menusTable)
-            .update(result.toJson())
-            .eq('id', menu.id!)
-            .select();
-        if (res.isEmpty) {
-          throw 'Tidak ada baris yang berubah (cek policy RLS)';
-        }
-        if (!mounted) return;
-        _snack('Menu berhasil diperbarui');
-      }
-      await _load();
-    } on PostgrestException catch (e) {
-      if (!mounted) return;
-      setState(() => _isLoading = false);
-      _snack('Gagal menyimpan: ${e.message} (kode ${e.code})');
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _isLoading = false);
-      _snack('Gagal menyimpan menu: $e');
-    }
-  }
-
-  Future<void> _deleteMenu(MenuModel menu) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Hapus menu?'),
-        content: Text('"${menu.name}" akan dihapus permanen.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Hapus', style: TextStyle(color: _dangerText)),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-
-    setState(() => _isLoading = true);
-    try {
-      final res = await _client
-          .from(_menusTable)
-          .delete()
-          .eq('id', menu.id!)
-          .select();
-      if (res.isEmpty) {
-        throw 'Tidak ada baris yang terhapus (cek policy RLS)';
-      }
-      if (!mounted) return;
-      _snack('Menu dihapus');
-      await _load();
-    } on PostgrestException catch (e) {
-      if (!mounted) return;
-      setState(() => _isLoading = false);
-      _snack('Gagal menghapus: ${e.message} (kode ${e.code})');
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _isLoading = false);
-      _snack('Gagal menghapus menu: $e');
-    }
+  String _capitalize(String value) {
+    if (value.isEmpty) return value;
+    return value[0].toUpperCase() + value.substring(1);
   }
 
   void _snack(String text) {
@@ -207,55 +62,97 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
-  // ---------------------------------------------------------------- helper
-
-  // Format Rupiah lokal: 15000 -> "Rp 15.000"
-  String _rupiah(int amount) {
-    final digits = amount.abs().toString();
-    final buf = StringBuffer();
-    for (var i = 0; i < digits.length; i++) {
-      if (i > 0 && (digits.length - i) % 3 == 0) buf.write('.');
-      buf.write(digits[i]);
-    }
-    return '${amount < 0 ? '-' : ''}Rp ${buf.toString()}';
-  }
-
-  List<MenuModel> get _filtered {
+  List<MenuModel> _getFilteredMenus(List<MenuModel> allMenus) {
     final q = _query.trim().toLowerCase();
-    final list = _menus.where((m) {
+    final filtered = allMenus.where((m) {
       final okCat =
-          _selectedCategory == 'Semua Menu' || m.category == _selectedCategory;
-      final okQ =
+          _selectedCategory == 'Semua' ||
+          m.category.toLowerCase() == _selectedCategory.toLowerCase();
+      final okQuery =
           q.isEmpty ||
-          '${m.name} ${m.category} ${m.jenis}'.toLowerCase().contains(q);
-      return okCat && okQ;
+          '${m.name} ${m.category} ${m.jenis} ${m.description}'
+              .toLowerCase()
+              .contains(q);
+      return okCat && okQuery;
     }).toList();
 
-    list.sort((a, b) {
-      int r;
+    filtered.sort((a, b) {
       if (_sortBy == 'Harga Tertinggi') {
-        r = b.price.compareTo(a.price);
+        final cmp = b.price.compareTo(a.price);
+        if (cmp != 0) return cmp;
       } else if (_sortBy == 'Harga Terendah') {
-        r = a.price.compareTo(b.price);
-      } else {
-        r = b.margin.compareTo(a.margin);
+        final cmp = a.price.compareTo(b.price);
+        if (cmp != 0) return cmp;
       }
-      if (r != 0) return r;
       return a.name.toLowerCase().compareTo(b.name.toLowerCase());
     });
-    return list;
+
+    return filtered;
   }
 
-  // ---------------------------------------------------------------- build
+  Future<void> _handleAddOrEdit({MenuModel? menu}) async {
+    if (menu == null && widget.onAddMenu != null) {
+      widget.onAddMenu!();
+      return;
+    }
+    if (menu != null && widget.onEditMenu != null) {
+      widget.onEditMenu!(menu);
+      return;
+    }
+
+    final result = await MenuFormModal.show(context, menu: menu);
+    if (result == null || !mounted) return;
+
+    final provider = context.read<MenuProvider>();
+    final ok = menu == null
+        ? await provider.addMenu(result)
+        : await provider.updateMenu(result);
+
+    if (!mounted) return;
+    if (ok) {
+      _snack(
+        menu == null ? 'Menu berhasil ditambahkan' : 'Menu berhasil diperbarui',
+      );
+    } else {
+      _snack(provider.error ?? 'Gagal menyimpan data menu');
+    }
+  }
+
+  Future<void> _handleToggleAvailable(MenuModel menu, bool value) async {
+    final provider = context.read<MenuProvider>();
+    final ok = await provider.updateMenu(menu.copyWith(isAvailable: value));
+    if (!mounted) return;
+    if (!ok) {
+      _snack(provider.error ?? 'Gagal memperbarui status menu');
+    }
+  }
+
+  Future<void> _handleDelete(MenuModel menu) async {
+    final confirmed = await DeleteMenuDialog.show(context, menu);
+    if (!confirmed || !mounted) return;
+
+    if (menu.id == null || menu.id!.isEmpty) {
+      _snack('ID menu tidak valid');
+      return;
+    }
+
+    final provider = context.read<MenuProvider>();
+    final ok = await provider.deleteMenu(menu.id!);
+    if (!mounted) return;
+    if (ok) {
+      _snack('Menu berhasil dihapus');
+    } else {
+      _snack(provider.error ?? 'Gagal menghapus menu');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final active = _menus.where((m) => m.isAvailable).length;
-    final out = _menus.length - active;
-    final avg = _menus.isEmpty
-        ? 0.0
-        : _menus.map((m) => m.margin).reduce((a, b) => a + b) / _menus.length;
-
-    final items = _filtered;
+    final provider = context.watch<MenuProvider>();
+    final allMenus = provider.allMenus;
+    final activeCount = allMenus.where((m) => m.isAvailable).length;
+    final outCount = allMenus.length - activeCount;
+    final items = _getFilteredMenus(allMenus);
 
     return Scaffold(
       backgroundColor: AppTheme.backgroundWhite,
@@ -263,27 +160,257 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
         child: Stack(
           children: [
             RefreshIndicator(
-              color: _maroon,
-              onRefresh: _load,
+              color: AppTheme.primaryMaroon,
+              onRefresh: provider.fetchMenus,
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
                 children: [
-                  _title(),
-                  const SizedBox(height: 12),
-                  _metrics(active, out, avg),
-                  const SizedBox(height: 12),
-                  _ThemedButton(
-                    text: 'Tambah Menu',
-                    onPressed: widget.onAddMenu ?? () => _openForm(),
+                  const Text(
+                    'Katalog & Menu',
+                    style: TextStyle(
+                      fontSize: 21,
+                      fontWeight: FontWeight.w900,
+                      color: AppTheme.primaryMaroon,
+                    ),
                   ),
                   const SizedBox(height: 12),
-                  _searchBar(),
-                  const SizedBox(height: 10),
-                  _chips(),
-                  const SizedBox(height: 10),
-                  _sortRow(),
+
+                  // Kartu Ringkasan Aktif / Habis
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _metricCard(
+                          icon: Icons.check_circle_outline,
+                          title: 'AKTIF',
+                          value: '$activeCount',
+                          subtitle: 'Siap Dipesan',
+                          accent: AppTheme.successColor,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _metricCard(
+                          icon: Icons.error_outline,
+                          title: 'HABIS',
+                          value: '$outCount',
+                          subtitle: outCount == 0
+                              ? 'Semua Tersedia'
+                              : 'Tidak Tersedia',
+                          accent: AppTheme.errorColor,
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 12),
-                  if (!_isLoading && items.isEmpty)
+
+                  // Tombol Tambah Menu
+                  SizedBox(
+                    width: double.infinity,
+                    height: 44,
+                    child: ElevatedButton.icon(
+                      onPressed: () => _handleAddOrEdit(),
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text(
+                        'Tambah Menu',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.primaryMaroon,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Search Bar
+                  TextField(
+                    controller: _searchController,
+                    onChanged: (v) => setState(() => _query = v),
+                    decoration: InputDecoration(
+                      hintText: 'Cari nama menu atau kategori...',
+                      hintStyle: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.black45,
+                      ),
+                      prefixIcon: const Icon(
+                        Icons.search,
+                        size: 19,
+                        color: Colors.black45,
+                      ),
+                      filled: true,
+                      fillColor: Colors.white,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(
+                          color: AppTheme.borderGrey,
+                        ),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(
+                          color: AppTheme.primaryMaroon,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+
+                  // Filter Chips Kategori dari AppConstants
+                  SizedBox(
+                    height: 34,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _filterCategories.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 8),
+                      itemBuilder: (_, i) {
+                        final cat = _filterCategories[i];
+                        final selected = _selectedCategory == cat;
+                        final count = cat == 'Semua'
+                            ? allMenus.length
+                            : allMenus
+                                  .where(
+                                    (m) =>
+                                        m.category.toLowerCase() ==
+                                        cat.toLowerCase(),
+                                  )
+                                  .length;
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(20),
+                          onTap: () => setState(() => _selectedCategory = cat),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? AppTheme.primaryMaroon
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: selected
+                                    ? AppTheme.primaryMaroon
+                                    : AppTheme.borderGrey,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Text(
+                                  _capitalize(cat),
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: selected
+                                        ? Colors.white
+                                        : AppTheme.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: selected
+                                        ? Colors.white.withValues(alpha: 0.2)
+                                        : const Color(0xFFF3F4F6),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    '$count',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      color: selected
+                                          ? Colors.white
+                                          : AppTheme.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+
+                  // Bar Urutan
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.sort,
+                            size: 15,
+                            color: AppTheme.textSecondary,
+                          ),
+                          const SizedBox(width: 4),
+                          const Text(
+                            'Urutan: ',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                          DropdownButton<String>(
+                            value: _sortBy,
+                            isDense: true,
+                            underline: const SizedBox.shrink(),
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.textPrimary,
+                            ),
+                            items:
+                                const [
+                                  'Nama (A-Z)',
+                                  'Harga Tertinggi',
+                                  'Harga Terendah',
+                                ]
+                                    .map(
+                                      (s) => DropdownMenuItem(
+                                        value: s,
+                                        child: Text(s),
+                                      ),
+                                    )
+                                    .toList(),
+                            onChanged: (v) {
+                              if (v != null) setState(() => _sortBy = v);
+                            },
+                          ),
+                        ],
+                      ),
+                      if (_query.isNotEmpty || _selectedCategory != 'Semua')
+                        InkWell(
+                          onTap: () => setState(() {
+                            _query = '';
+                            _searchController.clear();
+                            _selectedCategory = 'Semua';
+                          }),
+                          child: const Text(
+                            'Reset Filter',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.primaryMaroon,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Daftar Menu
+                  if (!provider.isLoading && items.isEmpty)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 36),
                       child: Center(
@@ -305,96 +432,39 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
                         ),
                       ),
                     ),
-                    for (final m in items) _menuCard(m),
+                    for (final menu in items)
+                      ManageMenuCard(
+                        menu: menu,
+                        onToggleAvailable: (val) =>
+                            _handleToggleAvailable(menu, val),
+                        onEdit: () => _handleAddOrEdit(menu: menu),
+                        onDelete: () => _handleDelete(menu),
+                      ),
                   ],
-                  const SizedBox(height: 4),
-                  _tipsCard(),
                 ],
               ),
             ),
-            if (_isLoading) const LoadingWidget(),
+            if (provider.isLoading) const LoadingWidget(),
           ],
         ),
       ),
     );
   }
 
-  // ---------------------------------------------------------------- header
-  Widget _title() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Text(
-              'Katalog & Menu',
-              style: TextStyle(
-                fontSize: 21,
-                fontWeight: FontWeight.w900,
-                color: _maroon,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        // const Text(
-        //   'Kelola harga jual, ketersediaan kasir, dan kalkulasi HPP resep KONYOHA Cabang 01.',
-        //   style: TextStyle(
-        //     fontSize: 11.5,
-        //     color: AppTheme.textSecondary,
-        //     height: 1.35,
-        //   ),
-        // ),
-      ],
-    );
-  }
-
-  Widget _metrics(int active, int out, double avg) {
-    return Row(
-      children: [
-        Expanded(
-          child: _metricCard(
-            Icons.check_circle_outline,
-            'AKTIF',
-            '$active',
-            'Siap Dipesan',
-            _mintText,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _metricCard(
-            Icons.error_outline,
-            'HABIS',
-            '$out',
-            out == 0 ? 'Semua Tersedia' : 'Tidak Tersedia',
-            _dangerText,
-          ),
-        ),
-        // const SizedBox(width: 8),
-        // Expanded(
-        //   // child: _metricCard(
-        //   //   Icons.trending_up,
-        //   //   'AVG MARGIN',
-        //   //   '${avg.toStringAsFixed(1)}%',
-        //   //   'Target > 50%',
-        //   //   _maroon,
-        //   // ),
-        // ),
-      ],
-    );
-  }
-
-  Widget _metricCard(
-    IconData icon,
-    String title,
-    String value,
-    String sub,
-    Color accent,
-  ) {
+  Widget _metricCard({
+    required IconData icon,
+    required String title,
+    required String value,
+    required String subtitle,
+    required Color accent,
+  }) {
     return Container(
       padding: const EdgeInsets.all(10),
-      decoration: _box(radius: 14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.borderGrey),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -402,16 +472,12 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
             children: [
               Icon(icon, size: 12, color: accent),
               const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w800,
-                    color: accent,
-                  ),
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w800,
+                  color: accent,
                 ),
               ),
             ],
@@ -427,630 +493,10 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
           ),
           const SizedBox(height: 2),
           Text(
-            sub,
+            subtitle,
             style: const TextStyle(fontSize: 10, color: AppTheme.textSecondary),
           ),
         ],
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------- filter
-  Widget _searchBar() {
-    return TextField(
-      controller: _searchController,
-      onChanged: (v) => setState(() => _query = v),
-      decoration: InputDecoration(
-        hintText: 'Cari nama menu, kategori, atau jenis...',
-        hintStyle: const TextStyle(fontSize: 12, color: Colors.black45),
-        prefixIcon: const Icon(Icons.search, size: 19, color: Colors.black45),
-        suffixIcon: const Icon(Icons.tune, size: 18, color: Colors.black45),
-        filled: true,
-        fillColor: Colors.white,
-        contentPadding: const EdgeInsets.symmetric(vertical: 10),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: _border),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: _maroon),
-        ),
-      ),
-    );
-  }
-
-  Widget _chips() {
-    return SizedBox(
-      height: 34,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: _categories.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (_, i) {
-          final c = _categories[i];
-          final sel = _selectedCategory == c;
-          final count = c == 'Semua Menu'
-              ? _menus.length
-              : _menus.where((m) => m.category == c).length;
-          return InkWell(
-            borderRadius: BorderRadius.circular(20),
-            onTap: () => setState(() => _selectedCategory = c),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                color: sel ? _maroon : Colors.white,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: sel ? _maroon : _border),
-              ),
-              child: Row(
-                children: [
-                  Text(
-                    c,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: sel ? Colors.white : AppTheme.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5.5,
-                      vertical: 1,
-                    ),
-                    decoration: BoxDecoration(
-                      color: sel
-                          ? Colors.white.withValues(alpha: 0.2)
-                          : const Color(0xFFF3F4F6),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      '$count',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        color: sel ? Colors.white : AppTheme.textSecondary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _sortRow() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Row(
-          children: [
-            const Icon(Icons.sort, size: 15, color: AppTheme.textSecondary),
-            const SizedBox(width: 4),
-            const Text(
-              'Urutan: ',
-              style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
-            ),
-            DropdownButton<String>(
-              value: _sortBy,
-              isDense: true,
-              underline: const SizedBox.shrink(),
-              style: const TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w800,
-                color: AppTheme.textPrimary,
-              ),
-              items: const [
-                'Paling Menguntungkan',
-                'Harga Tertinggi',
-                'Harga Terendah',
-              ].map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
-              onChanged: (v) => setState(() => _sortBy = v ?? _sortBy),
-            ),
-          ],
-        ),
-        InkWell(
-          onTap: () => setState(() {
-            _query = '';
-            _searchController.clear();
-            _selectedCategory = 'Semua Menu';
-            _sortBy = 'Paling Menguntungkan';
-          }),
-          child: Row(
-            children: [
-              Text(
-                'Ubah Filter',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: _maroon,
-                ),
-              ),
-              Icon(Icons.keyboard_arrow_down, size: 16, color: _maroon),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  // ---------------------------------------------------------------- card
-  Widget _menuCard(MenuModel m) {
-    final available = m.isAvailable;
-    final name = m.name;
-    final category = m.category.isEmpty ? 'Umum' : m.category;
-    final sku = m.jenis.toUpperCase();
-    final badge = ''; // tabel tidak punya kolom badge
-    final note = ''; // tabel tidak punya kolom stock_note
-    final image = m.imageUrl ?? '';
-    final price = m.price;
-    final hpp = m.effectiveHpp;
-    final profit = m.profit;
-    final margin = m.margin;
-
-    final badgeText = !available ? 'HABIS' : badge;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
-      decoration: _box(radius: 16),
-      child: Column(
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Stack(
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: image.isNotEmpty
-                        ? Image.network(
-                            image,
-                            width: 68,
-                            height: 68,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => _thumb(),
-                          )
-                        : _thumb(),
-                  ),
-                  if (badgeText.isNotEmpty)
-                    Positioned(
-                      top: 4,
-                      left: 4,
-                      child: _pill(
-                        badgeText,
-                        available
-                            ? Colors.black.withValues(alpha: 0.75)
-                            : _dangerText,
-                        Colors.white,
-                        size: 8.5,
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      sku.isEmpty
-                          ? category.toUpperCase()
-                          : '${category.toUpperCase()} • $sku',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.black45,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      name,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: AppTheme.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Row(
-                      children: [
-                        _pill(
-                          available ? '• Kasir Aktif' : '• Bahan Habis',
-                          available ? _mintSoft : _dangerSoft,
-                          available ? _mintText : _dangerText,
-                          size: 9.5,
-                        ),
-                        if (note.isNotEmpty) ...[
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              note,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 10,
-                                color: AppTheme.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              Transform.scale(
-                scale: 0.85,
-                child: Switch(
-                  value: available,
-                  activeThumbColor: Colors.white,
-                  activeTrackColor: _maroon,
-                  onChanged: (v) => _setAvailable(m, v),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF8F9FA),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                _stat(
-                  'Harga Jual Kasir',
-                  _rupiah(price),
-                  big: true,
-                  color: _maroon,
-                ),
-                _stat('Modal HPP / Porsi', _rupiah(hpp)),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    _pill(
-                      '+${margin.toStringAsFixed(1)}%',
-                      _mintSoft,
-                      _mintText,
-                      size: 10,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Laba ${_rupiah(profit)}',
-                      style: const TextStyle(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w600,
-                        color: _mintText,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _ThemedButton(
-                  text: 'Edit Menu & Harga',
-                  onPressed: widget.onEditMenu != null
-                      ? () => widget.onEditMenu!(m)
-                      : () => _openForm(menu: m),
-                ),
-              ),
-              // const SizedBox(width: 8),
-              // Expanded(
-              //   child: available
-              //       ? _ThemedButton(
-              //           text: 'Resep & HPP',
-              //           onPressed: widget.onOpenRecipe == null
-              //               ? null
-              //               : () => widget.onOpenRecipe!(m),
-              //         )
-              //       : _ThemedButton(
-              //           text: 'Restock',
-              //           onPressed: () => _setAvailable(m, true),
-              //         ),
-              // ),
-              const SizedBox(width: 4),
-              IconButton(
-                tooltip: 'Hapus menu',
-                onPressed: () => _deleteMenu(m),
-                icon: const Icon(Icons.delete_outline, color: _dangerText),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _stat(String label, String value, {bool big = false, Color? color}) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(fontSize: 9.5, color: AppTheme.textSecondary),
-        ),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: big ? 14.5 : 13,
-            fontWeight: big ? FontWeight.w900 : FontWeight.w800,
-            color: color ?? AppTheme.textPrimary,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _tipsCard() {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: _maroon.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _border),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.lightbulb_outline, color: _maroon, size: 18),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Tips Margin Resto KONYOHA',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w800,
-                    color: _maroon,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Kategori Minuman biasanya memberi kontribusi margin tertinggi. Gunakan switch di tiap kartu untuk memperbarui status ketersediaan di kasir saat bahan baku menipis.',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: AppTheme.textSecondary,
-                    height: 1.4,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------- small UI
-  BoxDecoration _box({required double radius}) => BoxDecoration(
-    color: Colors.white,
-    borderRadius: BorderRadius.circular(radius),
-    border: Border.all(color: _border),
-  );
-
-  Widget _pill(String text, Color bg, Color fg, {double size = 10}) =>
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Text(
-          text,
-          style: TextStyle(
-            fontSize: size,
-            fontWeight: FontWeight.w800,
-            color: fg,
-          ),
-        ),
-      );
-
-  Widget _thumb() => Container(
-    width: 68,
-    height: 68,
-    color: _maroon.withValues(alpha: 0.08),
-    child: Icon(Icons.restaurant, color: _maroon),
-  );
-}
-
-/// Form tambah / edit menu (bottom sheet).
-class _MenuFormSheet extends StatefulWidget {
-  final MenuModel? menu;
-  final List<String> categories;
-
-  const _MenuFormSheet({this.menu, required this.categories});
-
-  @override
-  State<_MenuFormSheet> createState() => _MenuFormSheetState();
-}
-
-class _MenuFormSheetState extends State<_MenuFormSheet> {
-  final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _name;
-  late final TextEditingController _jenis;
-  late final TextEditingController _price;
-  late final TextEditingController _image;
-  late String _category;
-  late bool _available;
-
-  bool get _isEdit => widget.menu != null;
-
-  @override
-  void initState() {
-    super.initState();
-    final m = widget.menu;
-    _name = TextEditingController(text: m?.name ?? '');
-    _jenis = TextEditingController(text: m?.jenis ?? '');
-    _price = TextEditingController(text: m == null ? '' : '${m.price}');
-    _image = TextEditingController(text: m?.imageUrl ?? '');
-    final cat = m?.category;
-    _category = widget.categories.contains(cat)
-        ? cat!
-        : widget.categories.first;
-    _available = m?.isAvailable ?? true;
-  }
-
-  @override
-  void dispose() {
-    _name.dispose();
-    _jenis.dispose();
-    _price.dispose();
-    _image.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    if (!_formKey.currentState!.validate()) return;
-    Navigator.pop(
-      context,
-      MenuModel(
-        id: widget.menu?.id,
-        name: _name.text.trim(),
-        category: _category,
-        jenis: _jenis.text.trim(),
-        price: int.parse(_price.text.trim()),
-        imageUrl: _image.text.trim().isEmpty ? null : _image.text.trim(),
-        isAvailable: _available,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        16,
-        16,
-        MediaQuery.of(context).viewInsets.bottom + 16,
-      ),
-      child: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                _isEdit ? 'Edit Menu & Harga' : 'Tambah Menu Baru',
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: AppTheme.primaryMaroon,
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _name,
-                decoration: const InputDecoration(labelText: 'Nama menu'),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Nama wajib diisi' : null,
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: _category,
-                decoration: const InputDecoration(labelText: 'Kategori'),
-                items: widget.categories
-                    .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                    .toList(),
-                onChanged: (v) => setState(() => _category = v ?? _category),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _jenis,
-                decoration: const InputDecoration(
-                  labelText: 'Jenis (mis. Hot / Ice / Nasi)',
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _price,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Harga jual',
-                  prefixText: 'Rp ',
-                ),
-                validator: (v) {
-                  final n = int.tryParse((v ?? '').trim());
-                  if (n == null || n <= 0) return 'Masukkan harga yang valid';
-                  return null;
-                },
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _image,
-                decoration: const InputDecoration(
-                  labelText: 'URL gambar (opsional)',
-                ),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Tersedia di kasir'),
-                value: _available,
-                activeThumbColor: AppTheme.primaryMaroon,
-                onChanged: (v) => setState(() => _available = v),
-              ),
-              const SizedBox(height: 8),
-              _ThemedButton(
-                text: _isEdit ? 'Simpan Perubahan' : 'Tambah Menu',
-                onPressed: _submit,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Tombol dengan warna dari theme (AppTheme.primaryMaroon),
-/// sama dengan warna chip kategori yang terpilih.
-class _ThemedButton extends StatelessWidget {
-  final String text;
-  final VoidCallback? onPressed;
-
-  const _ThemedButton({required this.text, this.onPressed});
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      height: 44,
-      child: ElevatedButton(
-        onPressed: onPressed,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppTheme.primaryMaroon,
-          foregroundColor: Colors.white,
-          disabledBackgroundColor: AppTheme.primaryMaroon.withValues(alpha: 0.4),
-          disabledForegroundColor: Colors.white70,
-          elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-        child: Text(
-          text,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-        ),
       ),
     );
   }

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/theme/app_theme.dart';
+import 'features/menu/presentation/providers/menu_provider.dart';
 import 'features/menu/presentation/screens/manage_menu_screen.dart';
 import 'features/order/presentation/screens/owner_dashboard_screen.dart';
 
@@ -41,11 +43,14 @@ class KonyohaMenuApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'KONYOHA - Owner',
-      theme: AppTheme.lightTheme,
-      home: const OwnerShell(),
+    return ChangeNotifierProvider(
+      create: (_) => MenuProvider(),
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'KONYOHA - Owner',
+        theme: AppTheme.lightTheme,
+        home: const OwnerShell(),
+      ),
     );
   }
 }
