@@ -10,6 +10,7 @@ import '../../../order/presentation/screens/owner_dashboard_screen.dart';
 import '../../data/auth_repository.dart';
 import '../providers/auth_provider.dart';
 import 'forgot_password_screen.dart';
+import '../../../order/presentation/screens/owner_shell.dart';
 
 // Penentu halaman: cek sesi -> form login -> dashboard sesuai role
 class AuthGate extends ConsumerWidget {
@@ -33,7 +34,7 @@ class AuthGate extends ConsumerWidget {
     // Sudah login -> arahkan sesuai role
     return switch (staff.role) {
       StaffRole.kasir => const KasirDashboardScreen(),
-      StaffRole.pemilik => OwnerDashboardScreen(ownerName: staff.name),
+      StaffRole.pemilik => OwnerShell(ownerName: staff.name),
     };
   }
 }

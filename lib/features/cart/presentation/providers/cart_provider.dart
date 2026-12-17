@@ -242,14 +242,6 @@ class CartNotifier extends StateNotifier<CartState> {
         totalPrice: state.totalPrice,
       );
 
-      final orderTypeLabel = summary.isDelivery
-          ? 'Delivery (${summary.deliveryAddress})'
-          : 'Pickup';
-
-      // Format informasi pelanggan agar tetap terbaca oleh kasir
-      final formattedCustomerName =
-          '${summary.customerName} | ${summary.customerPhone} | $orderTypeLabel';
-
       final orderItems = summary.items.map((item) {
         final detailParts = <String>[
           '${item.temperature}, ${item.sugarLevel}',
@@ -257,6 +249,8 @@ class CartNotifier extends StateNotifier<CartState> {
         ];
 
         return OrderItemModel(
+          // 'm1', 'm2', dst. = menu contoh bawaan, tidak ada di database
+          menuId: item.menuId.startsWith('m') ? null : item.menuId,
           menuName: item.name,
           qty: item.quantity,
           price: item.price.toInt(),
@@ -267,7 +261,10 @@ class CartNotifier extends StateNotifier<CartState> {
       await ref
           .read(orderRepoProvider)
           .checkout(
-            customerName: formattedCustomerName,
+            customerName: summary.customerName,
+            customerPhone: summary.customerPhone,
+            orderType: summary.isDelivery ? 'delivery' : 'take_away',
+            deliveryAddress: summary.deliveryAddress,
             totalPrice: summary.totalPrice.toInt(),
             items: orderItems,
           );

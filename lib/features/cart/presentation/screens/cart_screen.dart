@@ -54,7 +54,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         builder: (_) => _SuccessDialog(summary: summary),
       );
 
-      if (mounted && Navigator.canPop(context)) Navigator.pop(context);
+      if (mounted && Navigator.canPop(context)) Navigator.pop(context, true);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

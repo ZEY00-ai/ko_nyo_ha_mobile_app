@@ -8,7 +8,7 @@ import 'features/auth/presentation/providers/auth_provider.dart';
 import 'features/auth/presentation/screens/login_screen.dart';
 import 'features/menu/presentation/screens/menu_pengunjung_screen.dart';
 import 'features/order/presentation/screens/kasir_dashboard_screen.dart';
-import 'features/order/presentation/screens/owner_dashboard_screen.dart';
+import 'features/order/presentation/screens/owner_shell.dart';
 
 class KonoYohaApp extends StatelessWidget {
   final AppMode mode;
@@ -38,37 +38,26 @@ class StaffRoleGuard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final authState = ref.watch(authProvider);
+    final auth = ref.watch(authProvider);
 
-    return authState.when(
-      loading: () =>
-          const Scaffold(body: Center(child: CircularProgressIndicator())),
-      error: (_, __) => const LoginScreen(),
-      data: (user) {
-        if (user == null) {
-          return const LoginScreen();
-        }
+    // Spinner hanya saat cek sesi pertama, supaya LoginScreen tidak
+    // dibongkar saat tombol login ditekan (pesan error tetap muncul).
+    if (auth.isLoading && !auth.hasValue && !auth.hasError) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
 
-        if (requiredRole != null && user.role != requiredRole) {
-          return const Scaffold(
-            body: Center(
-              child: Text('Anda tidak memiliki akses ke halaman ini.'),
-            ),
-          );
-        }
+    final user = auth.valueOrNull;
+    if (user == null) return const LoginScreen();
 
-        if (user.role == StaffRole.kasir) {
-          return const KasirDashboardScreen();
-        }
+    if (requiredRole != null && user.role != requiredRole) {
+      return const Scaffold(
+        body: Center(child: Text('Anda tidak memiliki akses ke halaman ini.')),
+      );
+    }
 
-        if (user.role == StaffRole.pemilik) {
-          return const OwnerDashboardScreen();
-        }
-
-        return const Scaffold(
-          body: Center(child: Text('Role pengguna tidak dikenali.')),
-        );
-      },
-    );
+    return switch (user.role) {
+      StaffRole.kasir => const KasirDashboardScreen(),
+      StaffRole.pemilik => OwnerShell(ownerName: user.name),
+    };
   }
 }

@@ -31,7 +31,7 @@ class OrderItemModel {
       menuName: name,
       qty: qty,
       price: price,
-      note: (map['customization'] ?? map['note'])?.toString(),
+      note: map['notes']?.toString(),
     );
   }
 
@@ -40,7 +40,7 @@ class OrderItemModel {
     if (menuId != null && menuId!.isNotEmpty)
       'menu_id': int.tryParse(menuId!) ?? menuId,
     'quantity': qty,
-    if (note != null && note!.trim().isNotEmpty) 'customization': note!.trim(),
+    if (note != null && note!.trim().isNotEmpty) 'notes': note!.trim(),
     'subtotal': subtotal,
   };
 }
@@ -52,7 +52,7 @@ class OrderModel {
   final String orderType; // dine_in, take_away, delivery
   final String? deliveryAddress;
   final int totalPrice;
-  final String status; // pending, processing, completed, cancelled
+  final String status; // pending, processing, delivering, completed, cancelled
   final DateTime? createdAt;
   final List<OrderItemModel> items;
 

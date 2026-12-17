@@ -316,14 +316,20 @@ class _MenuPengunjungScreenState extends ConsumerState<MenuPengunjungScreen> {
   }
 
   /// Navigasi ke CartScreen (Orang 4) dengan membawa state CartProvider yang sama
+  /// true kalau dibuka dari Dashboard Kasir (bukan halaman awal)
+  bool get _dariKasir => !(ModalRoute.of(context)?.isFirst ?? true);
+
   Future<void> _openCartScreen() async {
-    await Navigator.push(
+    final dipesan = await Navigator.push<bool>(
       context,
       MaterialPageRoute(builder: (_) => const CartScreen()),
     );
-    if (mounted) {
-      setState(() => _currentNavIndex = 0);
+    if (!mounted) return;
+    if (dipesan == true && _dariKasir) {
+      Navigator.pop(context);
+      return;
     }
+    setState(() => _currentNavIndex = 0);
   }
 
   @override
@@ -449,6 +455,15 @@ class _MenuPengunjungScreenState extends ConsumerState<MenuPengunjungScreen> {
             children: [
               Row(
                 children: [
+                  if (_dariKasir)
+                    IconButton(
+                      tooltip: 'Kembali ke Dashboard',
+                      icon: const Icon(
+                        Icons.arrow_back,
+                        color: AppTheme.primaryMaroon,
+                      ),
+                      onPressed: () => Navigator.pop(context),
+                    ),
                   Container(
                     width: 34,
                     height: 34,
