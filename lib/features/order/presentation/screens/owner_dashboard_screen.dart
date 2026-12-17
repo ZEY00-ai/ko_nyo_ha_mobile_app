@@ -1,18 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:ko_nyo_ha_mobile_app/core/theme/app_theme.dart';
+import 'package:ko_nyo_ha_mobile_app/shared/widgets/loading_widget.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-// ====== KOMPONEN TIM (sesuaikan path/nama jika berbeda) ======
-import 'package:ko_nyo_ha_mobile_app/core/theme/app_theme.dart';
-import 'package:ko_nyo_ha_mobile_app/shared/widgets/loading_widget.dart'; // LoadingWidget()
-import 'package:ko_nyo_ha_mobile_app/features/auth/presentation/widgets/logout_button.dart';
+import '../widgets/owner/dashboard_common.dart';
+import '../widgets/owner/dashboard_header.dart';
+import '../widgets/owner/hourly_sales_chart.dart';
+import '../widgets/owner/kpi_section.dart';
+import '../widgets/owner/top_menu_section.dart';
+import 'owner_notification_screen.dart';
 
-/// Dashboard Omset Owner.
-///
-/// Tabel yang dibaca:
-/// - orders      : id, created_at, status, payment_method, total_price
-///                 (total juga dicari di total_amount / total / grand_total)
-/// - order_items : order_id, menu_id, quantity (atau qty), relasi ke menus
-/// - menus       : id, name, price, image_url (lewat relasi order_items)
+/// Dashboard Omset Owner. Membaca tabel orders, order_items, dan menus.
 class OwnerDashboardScreen extends StatefulWidget {
   /// Nama owner untuk sapaan. Kalau kosong, diambil dari akun yang login.
   final String? ownerName;
@@ -30,53 +28,14 @@ class OwnerDashboardScreen extends StatefulWidget {
   State<OwnerDashboardScreen> createState() => _OwnerDashboardScreenState();
 }
 
-/// Hasil agregasi penjualan per menu.
-class _TopMenu {
-  final String name;
-  final String image;
-  int qty = 0;
-  int revenue = 0;
-
-  _TopMenu(this.name, this.image);
-}
-
 class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
-  // ---------------------------------------------------------------- konstanta
-  static const Color _mintSoft = Color(0xFFEAF7F0);
-  static const Color _dangerSoft = Color(0xFFFEE2E2);
-  static const Color _indigo = Color(0xFF4F46E5);
-  static const Color _indigoSoft = Color(0xFFEEF2FF);
-  static const Color _orange = Color(0xFFF59E0B);
-  static const Color _track = Color(0xFFE5E7EB);
-  static const Color _border = AppTheme.borderGrey;
-
-  static const double _costRatio = 0.42; // estimasi HPP = 42% dari harga jual
-  static const int _firstHour = 9;
-  static const int _lastHour = 21;
-
-  static const _tabs = ['Hari Ini', 'Minggu Ini', 'Bulan Ini', 'Custom'];
-  static const _vsLabels = [
+  static const _comparisonLabels = [
     'vs kemarin',
     'vs minggu lalu',
     'vs bulan lalu',
     'vs periode sebelumnya',
   ];
-  static const _months = [
-    'Januari',
-    'Februari',
-    'Maret',
-    'April',
-    'Mei',
-    'Juni',
-    'Juli',
-    'Agustus',
-    'September',
-    'Oktober',
-    'November',
-    'Desember',
-  ];
 
-  // ---------------------------------------------------------------- state
   SupabaseClient get _client => Supabase.instance.client;
 
   int _tab = 0;
@@ -84,7 +43,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   bool _loading = true;
 
   List<Map<String, dynamic>> _orders = [];
-  List<Map<String, dynamic>> _prevOrders = [];
+  List<Map<String, dynamic>> _previousOrders = [];
   List<Map<String, dynamic>> _items = [];
 
   @override
@@ -93,10 +52,11 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     _load();
   }
 
-  // ---------------------------------------------------------------- periode
   DateTimeRange _range() {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
+    const day = Duration(days: 1);
+
     switch (_tab) {
       case 1:
         final monday = today.subtract(Duration(days: today.weekday - 1));
@@ -106,108 +66,77 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
         );
       case 2:
         return DateTimeRange(
-          start: DateTime(now.year, now.month, 1),
-          end: DateTime(now.year, now.month + 1, 1),
+          start: DateTime(now.year, now.month),
+          end: DateTime(now.year, now.month + 1),
         );
       case 3:
-        final c = _custom ?? DateTimeRange(start: today, end: today);
         return DateTimeRange(
-          start: c.start,
-          end: c.end.add(const Duration(days: 1)),
+          start: _custom?.start ?? today,
+          end: (_custom?.end ?? today).add(day),
         );
       default:
-        return DateTimeRange(
-          start: today,
-          end: today.add(const Duration(days: 1)),
-        );
+        return DateTimeRange(start: today, end: today.add(day));
     }
   }
 
-  // ---------------------------------------------------------------- data
-  String _pgError(Object e) {
-    if (e is PostgrestException) return '${e.message} (kode ${e.code})';
-    return e.toString();
-  }
-
-  /// Ambil item pesanan. Kalau relasi order_items -> menus belum ada di
-  /// database, ambil data menu secara terpisah supaya dashboard tetap jalan.
+  /// Ambil item pesanan, lalu pasangkan foto menu berdasarkan nama menu.
   Future<List<Map<String, dynamic>>> _fetchItems(List<dynamic> ids) async {
     if (ids.isEmpty) return [];
-    try {
-      final r = await _client
-          .from('order_items')
-          .select('*, menus(name, image_url, price)')
-          .inFilter('order_id', ids);
-      return List<Map<String, dynamic>>.from(r);
-    } on PostgrestException catch (e) {
-      // PGRST200/201 = relasi (foreign key) tidak ditemukan -> pakai cara lain
-      if (e.code != 'PGRST200' && e.code != 'PGRST201') rethrow;
-    }
-
-    final r = await _client
+    final items = await _client
         .from('order_items')
         .select()
         .inFilter('order_id', ids);
-    final items = List<Map<String, dynamic>>.from(r);
+    final names = items.map((i) => i['menu_name']).nonNulls.toSet().toList();
+    if (names.isEmpty) return items;
 
-    final menuIds = items
-        .map((i) => i['menu_id'])
-        .where((v) => v != null)
-        .toSet()
-        .toList();
-    if (menuIds.isNotEmpty) {
-      final rm = await _client
-          .from('menus')
-          .select('id, name, image_url, price')
-          .inFilter('id', menuIds);
-      final byId = {
-        for (final m in List<Map<String, dynamic>>.from(rm))
-          m['id'].toString(): m,
-      };
-      for (final i in items) {
-        i['menus'] = byId[i['menu_id']?.toString()];
-      }
+    final menus = await _client
+        .from('menus')
+        .select('name, image_url')
+        .inFilter('name', names);
+    final images = {for (final m in menus) m['name']: m['image_url']};
+    for (final item in items) {
+      item['image_url'] = images[item['menu_name']];
     }
     return items;
   }
 
   Future<void> _load() async {
     setState(() => _loading = true);
-    final r = _range();
-    final prevStart = r.start.subtract(r.end.difference(r.start));
+    final range = _range();
+    final previousStart = range.start.subtract(range.duration);
 
     try {
-      final res = await _client
+      final rows = await _client
           .from('orders')
           .select()
-          .gte('created_at', prevStart.toUtc().toIso8601String())
-          .lt('created_at', r.end.toUtc().toIso8601String());
-      final all = List<Map<String, dynamic>>.from(res)
-          .where((o) => !_isCancelled(o))
-          .toList();
+          .gte('created_at', previousStart.toUtc().toIso8601String())
+          .lt('created_at', range.end.toUtc().toIso8601String());
 
-      // pisahkan periode ini dan periode sebelumnya
-      final cur = <Map<String, dynamic>>[];
-      final prev = <Map<String, dynamic>>[];
-      for (final o in all) {
-        final t = _created(o);
-        if (t == null) continue;
-        (t.isBefore(r.start) ? prev : cur).add(o);
+      // buang yang batal, lalu pisahkan periode ini dan sebelumnya
+      final current = <Map<String, dynamic>>[];
+      final previous = <Map<String, dynamic>>[];
+      for (final order in rows) {
+        final status = (order['status'] ?? '').toString().toLowerCase();
+        if (const ['dibatalkan', 'batal', 'cancelled'].contains(status))
+          continue;
+        final date = orderDate(order);
+        if (date == null) continue;
+        (date.isBefore(range.start) ? previous : current).add(order);
       }
 
-      // item pesanan (kalau gagal, dashboard tetap tampil + ada peringatan)
+      // kalau item gagal dimuat, dashboard tetap tampil + ada peringatan
       var items = <Map<String, dynamic>>[];
       String? warning;
       try {
-        items = await _fetchItems(cur.map((o) => o['id']).toList());
+        items = await _fetchItems(current.map((o) => o['id']).toList());
       } catch (e) {
-        warning = 'order_items: ${_pgError(e)}';
+        warning = 'order_items: ${_errorText(e)}';
       }
 
       if (!mounted) return;
       setState(() {
-        _orders = cur;
-        _prevOrders = prev;
+        _orders = current;
+        _previousOrders = previous;
         _items = items;
         _loading = false;
       });
@@ -215,107 +144,54 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
-      _snack('Gagal memuat orders: ${_pgError(e)}');
+      _snack('Gagal memuat orders: ${_errorText(e)}');
     }
   }
 
-  Future<void> _pickCustom() async {
-    final now = DateTime.now();
-    final picked = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(now.year - 2),
-      lastDate: now,
-      initialDateRange: _custom,
-    );
-    if (picked == null || !mounted) return;
-    setState(() {
+  String _errorText(Object e) =>
+      e is PostgrestException ? '${e.message} (kode ${e.code})' : e.toString();
+
+  void _snack(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  void _notReady() => _snack('Halaman belum tersedia');
+
+  void _openNotifications() => Navigator.push(
+    context,
+    MaterialPageRoute(builder: (_) => const OwnerNotificationScreen()),
+  );
+
+  Future<void> _selectPeriod(int index) async {
+    if (index == 3) {
+      final now = DateTime.now();
+      final picked = await showDateRangePicker(
+        context: context,
+        firstDate: DateTime(now.year - 2),
+        lastDate: now,
+        initialDateRange: _custom,
+      );
+      if (picked == null || !mounted) return;
       _custom = picked;
-      _tab = 3;
-    });
+    }
+    setState(() => _tab = index);
     _load();
   }
 
-  void _snack(String t) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
-  }
-
-  // ---------------------------------------------------------------- helper
-  int _int(dynamic v) {
-    if (v is int) return v;
-    if (v is num) return v.toInt();
-    return int.tryParse(v?.toString() ?? '') ?? 0;
-  }
-
-  int _total(Map<String, dynamic> o) => _int(
-    o['total_price'] ?? o['total_amount'] ?? o['total'] ?? o['grand_total'],
-  );
-
-  bool _isCancelled(Map<String, dynamic> o) {
-    final s = (o['status'] ?? '').toString().toLowerCase();
-    return s == 'dibatalkan' || s == 'batal' || s == 'cancelled';
-  }
-
-  DateTime? _created(Map<String, dynamic> o) {
-    final v = o['created_at'];
-    if (v == null) return null;
-    return DateTime.tryParse(v.toString())?.toLocal();
-  }
-
-  String _rupiah(int amount) {
-    final digits = amount.abs().toString();
-    final buf = StringBuffer();
-    for (var i = 0; i < digits.length; i++) {
-      if (i > 0 && (digits.length - i) % 3 == 0) buf.write('.');
-      buf.write(digits[i]);
-    }
-    return '${amount < 0 ? '-' : ''}Rp ${buf.toString()}';
-  }
-
-  String _shortRp(num v) {
-    if (v >= 1000000) return 'Rp ${(v / 1000000).toStringAsFixed(1)}jt';
-    if (v >= 1000) return 'Rp ${(v / 1000).round()}rb';
-    return 'Rp ${v.round()}';
-  }
-
   String get _name {
-    if (widget.ownerName != null && widget.ownerName!.isNotEmpty) {
-      return widget.ownerName!;
-    }
-    final u = _client.auth.currentUser;
-    final meta = u?.userMetadata?['name'] ?? u?.userMetadata?['full_name'];
+    if (widget.ownerName?.isNotEmpty ?? false) return widget.ownerName!;
+    final user = _client.auth.currentUser;
+    final meta =
+        user?.userMetadata?['name'] ?? user?.userMetadata?['full_name'];
     if (meta != null) return meta.toString();
-    final email = u?.email;
+    final email = user?.email;
     if (email != null && email.contains('@')) return email.split('@').first;
     return 'Owner';
   }
 
-  String get _shift {
-    final h = DateTime.now().hour;
-    if (h < 11) return 'PAGI';
-    if (h < 15) return 'SIANG';
-    if (h < 18) return 'SORE';
-    return 'MALAM';
-  }
-
-  String get _dateLabel {
-    final n = DateTime.now();
-    return '${n.day} ${_months[n.month - 1]} ${n.year}';
-  }
-
-  // ---------------------------------------------------------------- build
   @override
   Widget build(BuildContext context) {
-    final revenue = _orders.fold<int>(0, (s, o) => s + _total(o));
-    final prevRevenue = _prevOrders.fold<int>(0, (s, o) => s + _total(o));
-    final growth = prevRevenue > 0
-        ? (revenue - prevRevenue) / prevRevenue * 100
-        : null;
-    final count = _orders.length;
-    final avg = count == 0 ? 0 : (revenue / count).round();
-    final profit = (revenue * (1 - _costRatio)).round();
-    final vs = _vsLabels[_tab];
-
     return Scaffold(
       backgroundColor: AppTheme.backgroundWhite,
       body: SafeArea(
@@ -327,674 +203,31 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
                 children: [
-                  _banner(),
-                  const SizedBox(height: 12),
-                  _tabRow(),
-                  const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: _statCard(
-                          icon: Icons.account_balance_wallet_outlined,
-                          title: 'OMSET ${_tabs[_tab].toUpperCase()}',
-                          value: _rupiah(revenue),
-                          sub: growth == null
-                              ? vs
-                              : '$vs ${_rupiah(prevRevenue)}',
-                          badge: growth == null
-                              ? null
-                              : '${growth >= 0 ? '↗' : '↘'} ${growth.abs().toStringAsFixed(1)}%',
-                          badgeGood: (growth ?? 0) >= 0,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _statCard(
-                          icon: Icons.receipt_long_outlined,
-                          title: 'TOTAL TRANSAKSI',
-                          value: '$count Pesanan',
-                          sub: 'Rata-rata ${_rupiah(avg)}/order',
-                          badge: '$count Struk',
-                          neutralBadge: true,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: _statCard(
-                          icon: Icons.savings_outlined,
-                          title: 'LABA KOTOR EST.',
-                          value: _rupiah(profit),
-                          sub: 'HPP Bahan: ${_rupiah(revenue - profit)}',
-                          badge: 'Margin ${((1 - _costRatio) * 100).round()}%',
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(child: _paymentCard()),
-                    ],
+                  DashboardBanner(
+                    name: _name,
+                    onOpenManageMenu: widget.onOpenManageMenu ?? _notReady,
+                    onNotificationTap:
+                        widget.onNotificationTap ?? _openNotifications,
                   ),
                   const SizedBox(height: 12),
-                  _hourlyCard(),
+                  PeriodFilter(selected: _tab, onSelected: _selectPeriod),
                   const SizedBox(height: 12),
-                  _topMenuSection(),
+                  KpiSection(
+                    orders: _orders,
+                    previousOrders: _previousOrders,
+                    periodLabel: periodLabels[_tab],
+                    comparisonLabel: _comparisonLabels[_tab],
+                  ),
+                  const SizedBox(height: 12),
+                  HourlySalesChart(orders: _orders),
+                  const SizedBox(height: 12),
+                  TopMenuSection(items: _items),
                 ],
               ),
             ),
             if (_loading) const LoadingWidget(),
           ],
         ),
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------- header
-  Widget _banner() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [AppTheme.primaryMaroon, AppTheme.primaryDarkMaroon],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  'TOKO BUKA • SHIFT $_shift',
-                  style: const TextStyle(
-                    fontSize: 9,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-              // Tanggal + tombol logout
-              Row(
-                children: [
-                  Text(
-                    _dateLabel,
-                    style: const TextStyle(fontSize: 10, color: Colors.white70),
-                  ),
-                  const SizedBox(width: 4),
-                  // Ikon putih supaya terlihat di atas banner maroon
-                  const LogoutButton(color: Colors.white),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'Selamat Datang, $_name',
-            style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w900,
-              color: Colors.white,
-            ),
-          ),
-          const SizedBox(height: 2),
-          const Text(
-            'Pantau Usaha • KONYOHA Indonesian Culinery',
-            style: TextStyle(fontSize: 11, color: Colors.white70),
-          ),
-          const SizedBox(height: 12),
-          const Row(
-            children: [
-              Icon(Icons.verified_outlined, size: 15, color: Colors.white),
-              SizedBox(width: 6),
-              Text(
-                'Performa Kasir & Dapur Optimal',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _tabRow() {
-    return SizedBox(
-      height: 34,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: _tabs.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (_, i) {
-          final sel = _tab == i;
-          return InkWell(
-            borderRadius: BorderRadius.circular(20),
-            onTap: () {
-              if (i == 3) {
-                _pickCustom();
-              } else {
-                setState(() => _tab = i);
-                _load();
-              }
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: sel ? AppTheme.primaryMaroon : Colors.white,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: sel ? AppTheme.primaryMaroon : _border,
-                ),
-              ),
-              child: Text(
-                _tabs[i],
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: sel ? Colors.white : AppTheme.textPrimary,
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------- komponen kecil
-  BoxDecoration _box() => BoxDecoration(
-    color: Colors.white,
-    borderRadius: BorderRadius.circular(14),
-    border: Border.all(color: _border),
-  );
-
-  Widget _iconBox(IconData icon) => Container(
-    width: 26,
-    height: 26,
-    decoration: BoxDecoration(
-      color: AppTheme.primaryMaroon.withValues(alpha: 0.08),
-      borderRadius: BorderRadius.circular(7),
-    ),
-    child: Icon(icon, size: 15, color: AppTheme.primaryMaroon),
-  );
-
-  Widget _badge(String text, Color bg, Color fg, {double size = 9}) =>
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Text(
-          text,
-          style: TextStyle(
-            fontSize: size,
-            fontWeight: FontWeight.w800,
-            color: fg,
-          ),
-        ),
-      );
-
-  Widget _bar(double value, double height) => ClipRRect(
-    borderRadius: BorderRadius.circular(4),
-    child: LinearProgressIndicator(
-      value: value,
-      minHeight: height,
-      backgroundColor: _track,
-      color: AppTheme.primaryMaroon,
-    ),
-  );
-
-  Widget _label(String text) => Text(
-    text,
-    style: const TextStyle(
-      fontSize: 9,
-      fontWeight: FontWeight.w800,
-      color: AppTheme.textSecondary,
-    ),
-  );
-
-  Widget _thumb(String url, double size) {
-    final fallback = Container(
-      width: size,
-      height: size,
-      color: AppTheme.primaryMaroon.withValues(alpha: 0.08),
-      child: const Icon(
-        Icons.restaurant,
-        size: 18,
-        color: AppTheme.primaryMaroon,
-      ),
-    );
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
-      child: url.isEmpty
-          ? fallback
-          : Image.network(
-              url,
-              width: size,
-              height: size,
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => fallback,
-            ),
-    );
-  }
-
-  Widget _legend(Color c, String t) => Row(
-    children: [
-      Container(
-        width: 8,
-        height: 8,
-        decoration: BoxDecoration(
-          color: c,
-          borderRadius: BorderRadius.circular(2),
-        ),
-      ),
-      const SizedBox(width: 4),
-      Text(
-        t,
-        style: const TextStyle(fontSize: 9, color: AppTheme.textSecondary),
-      ),
-    ],
-  );
-
-  // ---------------------------------------------------------------- kartu statistik
-  Widget _statCard({
-    required IconData icon,
-    required String title,
-    required String value,
-    required String sub,
-    String? badge,
-    bool badgeGood = true,
-    bool neutralBadge = false,
-  }) {
-    final badgeBg = neutralBadge
-        ? _indigoSoft
-        : (badgeGood ? _mintSoft : _dangerSoft);
-    final badgeFg = neutralBadge
-        ? _indigo
-        : (badgeGood ? AppTheme.successColor : AppTheme.errorColor);
-
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: _box(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _iconBox(icon),
-              if (badge != null) _badge(badge, badgeBg, badgeFg),
-            ],
-          ),
-          const SizedBox(height: 8),
-          _label(title),
-          const SizedBox(height: 2),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              style: const TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w900,
-                color: AppTheme.primaryMaroon,
-              ),
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            sub,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 9.5,
-              color: AppTheme.textSecondary,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _paymentCard() {
-    final total = _orders.length;
-    final qris = _orders
-        .where(
-          (o) => (o['payment_method'] ?? '').toString().toLowerCase().contains(
-            'qris',
-          ),
-        )
-        .length;
-    final qrisPct = total == 0 ? 0 : (qris / total * 100).round();
-    final cashPct = total == 0 ? 0 : 100 - qrisPct;
-
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: _box(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _iconBox(Icons.qr_code_2),
-              _badge('Non-Tunai Dominan', _indigoSoft, _indigo, size: 8),
-            ],
-          ),
-          const SizedBox(height: 8),
-          _label('METODE BAYAR'),
-          const SizedBox(height: 2),
-          Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(
-                  text: 'QRIS $qrisPct%',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w900,
-                    color: AppTheme.primaryMaroon,
-                  ),
-                ),
-                TextSpan(
-                  text: '  •  Tunai $cashPct%',
-                  style: const TextStyle(
-                    fontSize: 10,
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          _bar(total == 0 ? 0 : qrisPct / 100, 6),
-        ],
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------- grafik per jam
-  Widget _hourlyCard() {
-    const n = _lastHour - _firstHour + 1;
-    const chartH = 86.0;
-
-    final byHour = List<double>.filled(n, 0);
-    for (final o in _orders) {
-      final t = _created(o);
-      if (t == null || t.hour < _firstHour || t.hour > _lastHour) continue;
-      byHour[t.hour - _firstHour] += _total(o).toDouble();
-    }
-    final maxV = byHour.fold<double>(0, (a, b) => b > a ? b : a);
-
-    // cari puncak pertama & kedua
-    final idx = List<int>.generate(n, (i) => i)
-      ..sort((a, b) => byHour[b].compareTo(byHour[a]));
-    final peak = maxV > 0 ? idx[0] : -1;
-    final second = (maxV > 0 && byHour[idx[1]] > 0) ? idx[1] : -1;
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: _box(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Tren Penjualan per Jam',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                      color: AppTheme.textPrimary,
-                    ),
-                  ),
-                  Text(
-                    'Jam operasional 09.00 - 21.00 WIB',
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: AppTheme.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: _dangerSoft,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  peak >= 0
-                      ? '${_firstHour + peak}:00 Sibuk'
-                      : 'Belum ada data',
-                  style: const TextStyle(
-                    fontSize: 9,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.errorColor,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (peak >= 0)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: AppTheme.primaryMaroon.withValues(alpha: 0.06),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                'Peak pkl ${_firstHour + peak}:00: ${_shortRp(byHour[peak])}'
-                '${second >= 0 ? '  •  Puncak ke-2 pkl ${_firstHour + second}:00: ${_shortRp(byHour[second])}' : ''}',
-                style: const TextStyle(
-                  fontSize: 10,
-                  color: AppTheme.textPrimary,
-                ),
-              ),
-            ),
-          const SizedBox(height: 10),
-          SizedBox(
-            height: chartH + 18,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: List.generate(n, (i) {
-                final h = maxV == 0
-                    ? 4.0
-                    : (byHour[i] / maxV * chartH).clamp(4.0, chartH);
-                final color = i == peak
-                    ? AppTheme.primaryMaroon
-                    : (i == second
-                          ? _orange
-                          : AppTheme.primaryMaroon.withValues(alpha: 0.14));
-                return Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        Container(
-                          height: h,
-                          decoration: BoxDecoration(
-                            color: color,
-                            borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(4),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${_firstHour + i}'.padLeft(2, '0'),
-                          style: const TextStyle(
-                            fontSize: 8,
-                            color: AppTheme.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              _legend(AppTheme.primaryMaroon, 'Siang Ramai'),
-              const SizedBox(width: 12),
-              _legend(_orange, 'Malam Ramai'),
-              const SizedBox(width: 12),
-              _legend(AppTheme.primaryMaroon.withValues(alpha: 0.14), 'Normal'),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------- top menu
-  List<_TopMenu> _topMenus() {
-    final agg = <String, _TopMenu>{};
-    for (final it in _items) {
-      final menu = it['menus'] is Map ? it['menus'] as Map : const {};
-      final key = (it['menu_id'] ?? menu['name'] ?? '').toString();
-      if (key.isEmpty) continue;
-
-      final qty = _int(it['quantity'] ?? it['qty'] ?? 1);
-      final entry = agg.putIfAbsent(
-        key,
-        () => _TopMenu(
-          (menu['name'] ?? 'Menu').toString(),
-          (menu['image_url'] ?? '').toString(),
-        ),
-      );
-      entry.qty += qty;
-      entry.revenue += qty * _int(menu['price']);
-    }
-    final list = agg.values.toList()..sort((a, b) => b.qty.compareTo(a.qty));
-    return list.take(3).toList();
-  }
-
-  Widget _topMenuSection() {
-    final top = _topMenus();
-    final maxQty = top.isEmpty ? 1 : top.first.qty;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'Top Menu Terlaris',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
-                color: AppTheme.textPrimary,
-              ),
-            ),
-            Text(
-              'Lihat Semua',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: AppTheme.primaryMaroon,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        if (top.isEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 24),
-            decoration: _box(),
-            child: const Center(
-              child: Text(
-                'Belum ada penjualan pada periode ini.',
-                style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
-              ),
-            ),
-          ),
-        for (final m in top) _topMenuRow(m, maxQty),
-      ],
-    );
-  }
-
-  Widget _topMenuRow(_TopMenu m, int maxQty) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(10),
-      decoration: _box(),
-      child: Row(
-        children: [
-          _thumb(m.image, 50),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  m.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Kontribusi ${_rupiah(m.revenue)}',
-                  style: const TextStyle(
-                    fontSize: 10,
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                _bar(m.qty / maxQty, 5),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: _dangerSoft,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              '${m.qty} Porsi',
-              style: const TextStyle(
-                fontSize: 9.5,
-                fontWeight: FontWeight.w800,
-                color: AppTheme.errorColor,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }

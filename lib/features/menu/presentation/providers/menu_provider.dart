@@ -5,6 +5,7 @@ import '../../data/menu_model.dart';
 import '../../data/menu_repository.dart';
 import '../widgets/menu_card.dart';
 
+//provider
 class MenuProvider extends ChangeNotifier {
   final MenuRepository _repository;
 
