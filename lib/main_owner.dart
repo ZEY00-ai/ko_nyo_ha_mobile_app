@@ -76,7 +76,7 @@ class _OwnerShellState extends State<OwnerShell> {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: AppTheme.primaryMaroon.withOpacity(0.08),
+              color: AppTheme.primaryMaroon.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(10),
             ),
             child: const Icon(
@@ -109,7 +109,7 @@ class _OwnerShellState extends State<OwnerShell> {
                         vertical: 1.5,
                       ),
                       decoration: BoxDecoration(
-                        color: AppTheme.primaryMaroon.withOpacity(0.08),
+                        color: AppTheme.primaryMaroon.withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(5),
                       ),
                       // child: const Text(
@@ -140,7 +140,7 @@ class _OwnerShellState extends State<OwnerShell> {
           ),
           CircleAvatar(
             radius: 15,
-            backgroundColor: AppTheme.primaryMaroon.withOpacity(0.1),
+            backgroundColor: AppTheme.primaryMaroon.withValues(alpha: 0.1),
             child: const Icon(
               Icons.person,
               size: 17,
@@ -234,7 +234,7 @@ class _OwnerNavBar extends StatelessWidget {
                           ),
                           decoration: BoxDecoration(
                             color: selected
-                                ? AppTheme.primaryMaroon.withOpacity(0.10)
+                                ? AppTheme.primaryMaroon.withValues(alpha: 0.10)
                                 : Colors.transparent,
                             borderRadius: BorderRadius.circular(14),
                           ),

@@ -43,7 +43,7 @@ class StaffRoleGuard extends ConsumerWidget {
     return authState.when(
       loading: () =>
           const Scaffold(body: Center(child: CircularProgressIndicator())),
-      error: (_, __) => const LoginScreen(),
+      error: (_, _) => const LoginScreen(),
       data: (user) {
         if (user == null) {
           return const LoginScreen();

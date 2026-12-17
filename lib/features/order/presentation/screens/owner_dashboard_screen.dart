@@ -413,7 +413,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.18),
+                  color: Colors.white.withValues(alpha: 0.18),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
@@ -479,7 +479,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: _tabs.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (_, i) {
           final sel = _tab == i;
           return InkWell(
@@ -528,7 +528,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     width: 26,
     height: 26,
     decoration: BoxDecoration(
-      color: AppTheme.primaryMaroon.withOpacity(0.08),
+      color: AppTheme.primaryMaroon.withValues(alpha: 0.08),
       borderRadius: BorderRadius.circular(7),
     ),
     child: Icon(icon, size: 15, color: AppTheme.primaryMaroon),
@@ -574,7 +574,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     final fallback = Container(
       width: size,
       height: size,
-      color: AppTheme.primaryMaroon.withOpacity(0.08),
+      color: AppTheme.primaryMaroon.withValues(alpha: 0.08),
       child: const Icon(
         Icons.restaurant,
         size: 18,
@@ -590,7 +590,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
               width: size,
               height: size,
               fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => fallback,
+              errorBuilder: (_, _, _) => fallback,
             ),
     );
   }
@@ -802,7 +802,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
               width: double.infinity,
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: AppTheme.primaryMaroon.withOpacity(0.06),
+                color: AppTheme.primaryMaroon.withValues(alpha: 0.06),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
@@ -827,7 +827,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                     ? AppTheme.primaryMaroon
                     : (i == second
                           ? _orange
-                          : AppTheme.primaryMaroon.withOpacity(0.14));
+                          : AppTheme.primaryMaroon.withValues(alpha: 0.14));
                 return Expanded(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -865,7 +865,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
               const SizedBox(width: 12),
               _legend(_orange, 'Malam Ramai'),
               const SizedBox(width: 12),
-              _legend(AppTheme.primaryMaroon.withOpacity(0.14), 'Normal'),
+              _legend(AppTheme.primaryMaroon.withValues(alpha: 0.14), 'Normal'),
             ],
           ),
         ],

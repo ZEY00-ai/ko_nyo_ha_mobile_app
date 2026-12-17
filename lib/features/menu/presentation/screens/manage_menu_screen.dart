@@ -466,7 +466,7 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: _categories.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (_, i) {
           final c = _categories[i];
           final sel = _selectedCategory == c;
@@ -501,7 +501,7 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
                     ),
                     decoration: BoxDecoration(
                       color: sel
-                          ? Colors.white.withOpacity(0.2)
+                          ? Colors.white.withValues(alpha: 0.2)
                           : const Color(0xFFF3F4F6),
                       borderRadius: BorderRadius.circular(10),
                     ),
@@ -613,7 +613,7 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
                             width: 68,
                             height: 68,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => _thumb(),
+                            errorBuilder: (_, _, _) => _thumb(),
                           )
                         : _thumb(),
                   ),
@@ -624,7 +624,7 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
                       child: _pill(
                         badgeText,
                         available
-                            ? Colors.black.withOpacity(0.75)
+                            ? Colors.black.withValues(alpha: 0.75)
                             : _dangerText,
                         Colors.white,
                         size: 8.5,
@@ -690,7 +690,7 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
                 scale: 0.85,
                 child: Switch(
                   value: available,
-                  activeColor: Colors.white,
+                  activeThumbColor: Colors.white,
                   activeTrackColor: _maroon,
                   onChanged: (v) => _setAvailable(m, v),
                 ),
@@ -799,7 +799,7 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: _maroon.withOpacity(0.06),
+        color: _maroon.withValues(alpha: 0.06),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: _border),
       ),
@@ -864,7 +864,7 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
   Widget _thumb() => Container(
     width: 68,
     height: 68,
-    color: _maroon.withOpacity(0.08),
+    color: _maroon.withValues(alpha: 0.08),
     child: Icon(Icons.restaurant, color: _maroon),
   );
 }
@@ -964,7 +964,7 @@ class _MenuFormSheetState extends State<_MenuFormSheet> {
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
-                value: _category,
+                initialValue: _category,
                 decoration: const InputDecoration(labelText: 'Kategori'),
                 items: widget.categories
                     .map((c) => DropdownMenuItem(value: c, child: Text(c)))
@@ -1003,7 +1003,7 @@ class _MenuFormSheetState extends State<_MenuFormSheet> {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Tersedia di kasir'),
                 value: _available,
-                activeColor: AppTheme.primaryMaroon,
+                activeThumbColor: AppTheme.primaryMaroon,
                 onChanged: (v) => setState(() => _available = v),
               ),
               const SizedBox(height: 8),
@@ -1037,7 +1037,7 @@ class _ThemedButton extends StatelessWidget {
         style: ElevatedButton.styleFrom(
           backgroundColor: AppTheme.primaryMaroon,
           foregroundColor: Colors.white,
-          disabledBackgroundColor: AppTheme.primaryMaroon.withOpacity(0.4),
+          disabledBackgroundColor: AppTheme.primaryMaroon.withValues(alpha: 0.4),
           disabledForegroundColor: Colors.white70,
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 8),

@@ -136,18 +136,32 @@ class DigitalReceiptDialog extends StatelessWidget {
 }
 
 class _ReceiptBrand extends StatelessWidget {
+  const _ReceiptBrand();
+
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
+        CircleAvatar(
+          radius: 25,
+          backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+          child: Icon(
+            Icons.local_cafe_outlined,
+            color: Theme.of(context).colorScheme.onPrimaryContainer,
+            size: 28,
+          ),
+        ),
+        const SizedBox(height: 8),
         Text(
           'Ko Nyo Ha Cafe',
+          textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.titleLarge
               ?.copyWith(fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 2),
         Text(
           'Bukti pembayaran digital',
+          textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodySmall,
         ),
       ],
@@ -198,12 +212,16 @@ class _TransactionStatusBadge extends StatelessWidget {
             color: foregroundColor,
           ),
           const SizedBox(width: 7),
-          Text(
-            label,
-            style: TextStyle(
-              color: foregroundColor,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 0.4,
+          Flexible(
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              softWrap: true,
+              style: TextStyle(
+                color: foregroundColor,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.4,
+              ),
             ),
           ),
         ],
