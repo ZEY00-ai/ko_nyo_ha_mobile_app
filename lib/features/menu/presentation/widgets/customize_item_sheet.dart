@@ -1,5 +1,3 @@
-// ignore_for_file: deprecated_member_use
-
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
@@ -68,19 +66,34 @@ class CustomizeItemSheet extends StatefulWidget {
 }
 
 class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
+  static const List<String> _drinkTemperatures = ['Ice', 'Hot'];
+  static const List<String> _drinkSugarLevels = [
+    '100% Normal',
+    '50% Less Sugar',
+    '0% No Sugar',
+  ];
+  static const List<String> _drinkIceLevels = [
+    'Normal Es',
+    'Sedikit Es',
+    'Tanpa Es',
+  ];
+
   // Pilihan Ukuran
   String _selectedSize = 'Regular';
   int _sizePrice = 0;
 
-  // Pilihan Suhu (Hot / Ice)
-  String _selectedTemperature = 'Ice';
+  // Pilihan Suhu (Hot / Ice) & Level Gula khusus minuman (wajib dipilih)
+  String? _selectedTemperature;
+  String? _selectedSugar;
 
-  // Pilihan Level Gula (Minuman) & Kepedasan (Makanan)
-  String _selectedSugar = '100% Normal';
+  // Pilihan Kepedasan (Makanan) & Level Es
   String _selectedSpicyLevel = 'Level 0 (Normal)';
-
-  // Pilihan Level Es
   String _selectedIce = 'Normal Es';
+
+  // Pesan error validasi khusus minuman
+  String? _temperatureError;
+  String? _sugarError;
+  String? _iceError;
 
   // Topping terpilih
   final Map<String, int> _availableDrinkToppings = {
@@ -121,10 +134,47 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
   // Total keseluruhan (harga satuan x quantity)
   int get _grandTotal => _unitPrice * _quantity;
 
+  bool get _hasDrinkValidationError =>
+      _temperatureError != null || _sugarError != null || _iceError != null;
+
+  /// Validasi opsi wajib Hot/Ice & Sugar Level khusus menu minuman
+  bool _validateDrinkCustomization() {
+    if (!widget.item.isDrink) {
+      return true;
+    }
+
+    String? tempError;
+    String? sugarError;
+    String? iceError;
+
+    if (_selectedTemperature == null ||
+        !_drinkTemperatures.contains(_selectedTemperature)) {
+      tempError = 'Wajib pilih suhu penyajian (Hot atau Ice).';
+    }
+
+    if (_selectedSugar == null ||
+        !_drinkSugarLevels.contains(_selectedSugar)) {
+      sugarError = 'Wajib pilih tingkat kemanisan (Sugar Level).';
+    }
+
+    if (_selectedTemperature == 'Ice' &&
+        !_drinkIceLevels.contains(_selectedIce)) {
+      iceError = 'Wajib pilih level es batu.';
+    }
+
+    setState(() {
+      _temperatureError = tempError;
+      _sugarError = sugarError;
+      _iceError = iceError;
+    });
+
+    return tempError == null && sugarError == null && iceError == null;
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: MediaQuery.of(context).size.height * 0.90,
+      height: MediaQuery.sizeOf(context).height * 0.90,
       decoration: const BoxDecoration(
         color: AppTheme.pureWhite,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -372,9 +422,11 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
         ),
         const SizedBox(height: 6),
 
-        // Deskripsi
+        // Deskripsi (dengan state fallback jika deskripsi kosong)
         Text(
-          widget.item.description,
+          widget.item.description.trim().isNotEmpty
+              ? widget.item.description
+              : 'Menu spesial racikan KoNyoHa Cafe.',
           style: const TextStyle(
             fontSize: 13,
             color: AppTheme.textSecondary,
@@ -477,7 +529,11 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
                 label: 'Dingin (Ice)',
                 icon: Icons.ac_unit_rounded,
                 isSelected: _selectedTemperature == 'Ice',
-                onTap: () => setState(() => _selectedTemperature = 'Ice'),
+                hasError: _temperatureError != null,
+                onTap: () => setState(() {
+                  _selectedTemperature = 'Ice';
+                  _temperatureError = null;
+                }),
               ),
             ),
             const SizedBox(width: 12),
@@ -486,18 +542,26 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
                 label: 'Panas (Hot)',
                 icon: Icons.local_fire_department_rounded,
                 isSelected: _selectedTemperature == 'Hot',
-                onTap: () => setState(() => _selectedTemperature = 'Hot'),
+                hasError: _temperatureError != null,
+                onTap: () => setState(() {
+                  _selectedTemperature = 'Hot';
+                  _temperatureError = null;
+                  _iceError = null;
+                }),
               ),
             ),
           ],
         ),
+        if (_temperatureError != null) ...[
+          const SizedBox(height: 6),
+          _buildValidationErrorText(_temperatureError!),
+        ],
       ],
     );
   }
 
   /// Bagian Level Gula (Tingkat Kemanisan)
   Widget _buildSugarSection() {
-    final sugars = ['100% Normal', '50% Less Sugar', '0% No Sugar'];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -508,7 +572,7 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
         ),
         const SizedBox(height: 10),
         Row(
-          children: sugars.map((s) {
+          children: _drinkSugarLevels.map((s) {
             final isSelected = _selectedSugar == s;
             return Expanded(
               child: Padding(
@@ -516,12 +580,20 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
                 child: _buildChoiceChip(
                   label: s.replaceFirst(' ', '\n'),
                   isSelected: isSelected,
-                  onTap: () => setState(() => _selectedSugar = s),
+                  hasError: _sugarError != null,
+                  onTap: () => setState(() {
+                    _selectedSugar = s;
+                    _sugarError = null;
+                  }),
                 ),
               ),
             );
           }).toList(),
         ),
+        if (_sugarError != null) ...[
+          const SizedBox(height: 6),
+          _buildValidationErrorText(_sugarError!),
+        ],
       ],
     );
   }
@@ -553,12 +625,20 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
                   label: opt['name'] as String,
                   icon: opt['icon'] as IconData,
                   isSelected: isSelected,
-                  onTap: () => setState(() => _selectedIce = opt['name'] as String),
+                  hasError: _iceError != null,
+                  onTap: () => setState(() {
+                    _selectedIce = opt['name'] as String;
+                    _iceError = null;
+                  }),
                 ),
               ),
             );
           }).toList(),
         ),
+        if (_iceError != null) ...[
+          const SizedBox(height: 6),
+          _buildValidationErrorText(_iceError!),
+        ],
       ],
     );
   }
@@ -607,48 +687,73 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
           actionText: 'Bisa pilih lebih dari 1',
         ),
         const SizedBox(height: 10),
-        ...toppings.entries.map((entry) {
-          final isChecked = _selectedToppings.contains(entry.key);
-          return Container(
-            margin: const EdgeInsets.only(bottom: 8),
+        if (toppings.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: AppTheme.pureWhite,
+              color: const Color(0xFFF9F9F9),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: isChecked ? AppTheme.primaryMaroon : AppTheme.borderGrey,
-                width: isChecked ? 1.4 : 1,
-              ),
+              border: Border.all(color: AppTheme.borderGrey),
             ),
-            child: CheckboxListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-              title: Text(
-                entry.key,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: isChecked ? FontWeight.bold : FontWeight.w500,
-                  color: AppTheme.textPrimary,
+            child: const Text(
+              'Belum ada pilihan topping tambahan untuk menu ini.',
+              style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+            ),
+          )
+        else
+          ...toppings.entries.map((entry) {
+          final isChecked = _selectedToppings.contains(entry.key);
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Material(
+              color: AppTheme.pureWhite,
+              clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(
+                  color: isChecked
+                      ? AppTheme.primaryMaroon
+                      : AppTheme.borderGrey,
+                  width: isChecked ? 1.4 : 1,
                 ),
               ),
-              subtitle: Text(
-                '+${CurrencyFormatter.formatRupiah(entry.value)}',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppTheme.primaryMaroon,
-                  fontWeight: FontWeight.w600,
+              child: CheckboxListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 2,
                 ),
+                title: Text(
+                  entry.key,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: isChecked ? FontWeight.bold : FontWeight.w500,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+                subtitle: Text(
+                  '+${CurrencyFormatter.formatRupiah(entry.value)}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.primaryMaroon,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                value: isChecked,
+                activeColor: AppTheme.primaryMaroon,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                onChanged: (val) {
+                  setState(() {
+                    if (val == true) {
+                      _selectedToppings.add(entry.key);
+                    } else {
+                      _selectedToppings.remove(entry.key);
+                    }
+                  });
+                },
               ),
-              value: isChecked,
-              activeColor: AppTheme.primaryMaroon,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-              onChanged: (val) {
-                setState(() {
-                  if (val == true) {
-                    _selectedToppings.add(entry.key);
-                  } else {
-                    _selectedToppings.remove(entry.key);
-                  }
-                });
-              },
             ),
           );
         }),
@@ -713,9 +818,9 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
   Widget _buildBottomAction() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-      decoration: BoxDecoration(
+      decoration: const BoxDecoration(
         color: AppTheme.pureWhite,
-        boxShadow: const [
+        boxShadow: [
           BoxShadow(
             color: Color(0x14000000),
             blurRadius: 10,
@@ -725,128 +830,190 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
       ),
       child: SafeArea(
         top: false,
-        child: Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            // Kontrol Jumlah (-) 1 (+)
-            Container(
-              decoration: BoxDecoration(
-                border: Border.all(color: AppTheme.borderGrey),
-                borderRadius: BorderRadius.circular(30),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-              child: Row(
-                children: [
-                  InkWell(
-                    onTap: _quantity > 1 ? () => setState(() => _quantity--) : null,
-                    borderRadius: BorderRadius.circular(20),
-                    child: Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        color: _quantity > 1 ? const Color(0xFFF5F5F5) : const Color(0xFFFBFBFB),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        Icons.remove,
-                        size: 16,
-                        color: _quantity > 1 ? AppTheme.textPrimary : AppTheme.borderGrey,
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: Text(
-                      '$_quantity',
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.textPrimary,
-                      ),
-                    ),
-                  ),
-                  InkWell(
-                    onTap: () => setState(() => _quantity++),
-                    borderRadius: BorderRadius.circular(20),
-                    child: Container(
-                      width: 32,
-                      height: 32,
-                      decoration: const BoxDecoration(
-                        color: AppTheme.primaryMaroon,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.add,
-                        size: 16,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(width: 14),
-
-            // Tombol Tambah ke Keranjang
-            Expanded(
-              child: ElevatedButton(
-                onPressed: () {
-                  int toppingTotal = 0;
-                  final toppingMap = widget.item.isDrink ? _availableDrinkToppings : _availableFoodToppings;
-                  for (var t in _selectedToppings) {
-                    toppingTotal += toppingMap[t] ?? 0;
-                  }
-
-                  final result = CustomizedOrderResult(
-                    item: widget.item,
-                    size: _selectedSize,
-                    sizeExtraPrice: _sizePrice,
-                    temperature: widget.item.isDrink ? _selectedTemperature : 'Normal',
-                    sugarLevel: widget.item.isDrink ? _selectedSugar : _selectedSpicyLevel,
-                    iceLevel: widget.item.isDrink && _selectedTemperature == 'Ice'
-                        ? _selectedIce
-                        : '-',
-                    selectedToppings: _selectedToppings.toList(),
-                    toppingsExtraPrice: toppingTotal,
-                    note: _noteController.text.trim(),
-                    quantity: _quantity,
-                    totalPrice: _grandTotal,
-                  );
-
-                  widget.onAddToCart?.call(result);
-                  Navigator.pop(context, result);
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primaryMaroon,
-                  foregroundColor: Colors.white,
-                  elevation: 2,
-                  padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(30),
+            if (widget.item.isDrink && _hasDrinkValidationError) ...[
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFEBEE),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: AppTheme.errorColor.withValues(alpha: 0.4),
                   ),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                child: const Row(
                   children: [
-                    const Icon(Icons.shopping_bag_outlined, size: 18),
-                    const SizedBox(width: 8),
-                    Flexible(
+                    Icon(
+                      Icons.error_outline_rounded,
+                      size: 16,
+                      color: AppTheme.errorColor,
+                    ),
+                    SizedBox(width: 8),
+                    Expanded(
                       child: Text(
-                        'Tambah • ${CurrencyFormatter.formatRupiah(_grandTotal)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.2,
+                        'Lengkapi pilihan Hot/Ice dan Sugar Level terlebih dahulu.',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.errorColor,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 4),
-                    const Icon(Icons.arrow_forward_rounded, size: 16),
                   ],
                 ),
               ),
+            ],
+            Row(
+              children: [
+                // Kontrol Jumlah (-) 1 (+)
+                Container(
+                  decoration: BoxDecoration(
+                    border: Border.all(color: AppTheme.borderGrey),
+                    borderRadius: BorderRadius.circular(30),
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                  child: Row(
+                    children: [
+                      InkWell(
+                        onTap: _quantity > 1
+                            ? () => setState(() => _quantity--)
+                            : null,
+                        borderRadius: BorderRadius.circular(20),
+                        child: Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: _quantity > 1
+                                ? const Color(0xFFF5F5F5)
+                                : const Color(0xFFFBFBFB),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.remove,
+                            size: 16,
+                            color: _quantity > 1
+                                ? AppTheme.textPrimary
+                                : AppTheme.borderGrey,
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: Text(
+                          '$_quantity',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                      ),
+                      InkWell(
+                        onTap: () => setState(() => _quantity++),
+                        borderRadius: BorderRadius.circular(20),
+                        child: Container(
+                          width: 32,
+                          height: 32,
+                          decoration: const BoxDecoration(
+                            color: AppTheme.primaryMaroon,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.add,
+                            size: 16,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(width: 14),
+
+                // Tombol Tambah ke Keranjang
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: () {
+                      if (!_validateDrinkCustomization()) {
+                        return;
+                      }
+
+                      int toppingTotal = 0;
+                      final toppingMap = widget.item.isDrink
+                          ? _availableDrinkToppings
+                          : _availableFoodToppings;
+                      for (var t in _selectedToppings) {
+                        toppingTotal += toppingMap[t] ?? 0;
+                      }
+
+                      final result = CustomizedOrderResult(
+                        item: widget.item,
+                        size: _selectedSize,
+                        sizeExtraPrice: _sizePrice,
+                        temperature: widget.item.isDrink
+                            ? _selectedTemperature!
+                            : 'Normal',
+                        sugarLevel: widget.item.isDrink
+                            ? _selectedSugar!
+                            : _selectedSpicyLevel,
+                        iceLevel:
+                            widget.item.isDrink && _selectedTemperature == 'Ice'
+                            ? _selectedIce
+                            : '-',
+                        selectedToppings: _selectedToppings.toList(),
+                        toppingsExtraPrice: toppingTotal,
+                        note: _noteController.text.trim(),
+                        quantity: _quantity,
+                        totalPrice: _grandTotal,
+                      );
+
+                      widget.onAddToCart?.call(result);
+                      Navigator.pop(context, result);
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primaryMaroon,
+                      foregroundColor: Colors.white,
+                      elevation: 2,
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 14,
+                        horizontal: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(30),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.shopping_bag_outlined, size: 18),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            'Tambah • ${CurrencyFormatter.formatRupiah(_grandTotal)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        const Icon(Icons.arrow_forward_rounded, size: 16),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -964,10 +1131,34 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
     );
   }
 
+  Widget _buildValidationErrorText(String message) {
+    return Row(
+      children: [
+        const Icon(
+          Icons.info_outline_rounded,
+          size: 14,
+          color: AppTheme.errorColor,
+        ),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Text(
+            message,
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.errorColor,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildChoiceChip({
     required String label,
     IconData? icon,
     required bool isSelected,
+    bool hasError = false,
     required VoidCallback onTap,
   }) {
     return InkWell(
@@ -980,8 +1171,10 @@ class _CustomizeItemSheetState extends State<CustomizeItemSheet> {
           color: isSelected ? AppTheme.primaryMaroon : AppTheme.pureWhite,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: isSelected ? AppTheme.primaryMaroon : AppTheme.borderGrey,
-            width: 1,
+            color: isSelected
+                ? AppTheme.primaryMaroon
+                : (hasError ? AppTheme.errorColor : AppTheme.borderGrey),
+            width: hasError && !isSelected ? 1.3 : 1,
           ),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),

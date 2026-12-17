@@ -4,7 +4,11 @@ import 'menu_model.dart';
 import '../../../core/constants/supabase_constants.dart';
 
 class MenuRepository {
-  final SupabaseClient _client = Supabase.instance.client;
+  final SupabaseClient? _customClient;
+
+  MenuRepository({SupabaseClient? client}) : _customClient = client;
+
+  SupabaseClient get _client => _customClient ?? Supabase.instance.client;
 
   // Mengambil seluruh menu dari Supabase
   Future<List<MenuModel>> getMenus() async {

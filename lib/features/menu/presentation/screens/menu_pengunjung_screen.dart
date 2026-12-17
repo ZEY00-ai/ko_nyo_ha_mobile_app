@@ -1,11 +1,9 @@
-// ignore_for_file: deprecated_member_use
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/constants/app_constants.dart';
-import '../../../../core/constants/supabase_constants.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/utils/delivery_validator.dart';
@@ -13,13 +11,16 @@ import '../../../../shared/widgets/loading_widget.dart';
 import '../../../cart/data/cart_item_model.dart';
 import '../../../cart/presentation/providers/cart_provider.dart';
 import '../../../cart/presentation/screens/cart_screen.dart';
+import '../providers/menu_provider.dart';
 import '../widgets/customize_item_sheet.dart';
 import '../widgets/menu_card.dart';
 
 /// Layar Utama APK Pengunjung (Katalog Menu, Pencarian, Filter Kategori, & Floating Cart)
 /// Sesuai desain UI "Menu Pemesanan Pembeli" Konyoha (PBL - Bagian Orang 3)
 class MenuPengunjungScreen extends ConsumerStatefulWidget {
-  const MenuPengunjungScreen({super.key});
+  final MenuProvider? menuProvider;
+
+  const MenuPengunjungScreen({super.key, this.menuProvider});
 
   @override
   ConsumerState<MenuPengunjungScreen> createState() =>
@@ -28,171 +29,57 @@ class MenuPengunjungScreen extends ConsumerStatefulWidget {
 
 class _MenuPengunjungScreenState extends ConsumerState<MenuPengunjungScreen> {
   final TextEditingController _searchController = TextEditingController();
+  Timer? _searchDebounce;
   String _searchKeyword = '';
   String _selectedCategory = 'Semua';
   bool _onlyAvailable = false;
-  bool _isInitialLoading = false;
   int _currentNavIndex = 0;
 
-  // Daftar Menu Konyoha default (fallback apabila tabel Supabase masih kosong / offline)
-  final List<MenuItemData> _allMenuItems = [
-    const MenuItemData(
-      id: 'm1',
-      name: 'Nasi Bakar Cumi Pedas',
-      category: 'makanan',
-      categoryDetail: 'Makanan Berat',
-      price: 28000,
-      originalPrice: 32000,
-      description: 'Nasi pulen gurih rempah, cumi cabe ijo pedas nampol, berbalut daun pisang bakar.',
-      imageUrl: 'https://images.unsplash.com/photo-1604908177453-7462950a6a3b?w=500&auto=format&fit=crop&q=60',
-      rating: 4.9,
-      reviewCount: 140,
-      badge: 'Terlaris',
-    ),
-    const MenuItemData(
-      id: 'm2',
-      name: 'Ayam Geprek Sambal Korek',
-      category: 'makanan',
-      categoryDetail: 'Makanan Berat',
-      price: 25000,
-      description: 'Ayam krispi renyah diulek dengan cabai rawit segar bawang putih khas KoNyoHa.',
-      imageUrl: 'https://images.unsplash.com/photo-1626082927389-6cd097cdc6ec?w=500&auto=format&fit=crop&q=60',
-      rating: 4.9,
-      reviewCount: 98,
-      badge: 'Level 1-5',
-    ),
-    const MenuItemData(
-      id: 'm3',
-      name: 'Tahu Bakso Goreng (Isi 4)',
-      category: 'makanan',
-      categoryDetail: 'Camilan',
-      price: 16000,
-      description: 'Tahu cokelat isi daging sapi tebal gurih, digoreng krispi dengan cocolan sambal kecap pedas.',
-      imageUrl: 'https://images.unsplash.com/photo-1541529086526-db283c563270?w=500&auto=format&fit=crop&q=60',
-      rating: 4.7,
-      reviewCount: 64,
-    ),
-    const MenuItemData(
-      id: 'm4',
-      name: 'Es Kopi Susu KONYOHA',
-      category: 'minuman',
-      categoryDetail: 'Minuman Kopi',
-      price: 18000,
-      originalPrice: 22000,
-      description: 'Racikan espresso robusta-arabika creamy dengan gula aren murni organik khas kedai.',
-      imageUrl: 'https://images.unsplash.com/photo-1517701550927-30cf4ba1dba5?w=500&auto=format&fit=crop&q=60',
-      rating: 4.9,
-      reviewCount: 210,
-      badge: 'Signature',
-    ),
-    const MenuItemData(
-      id: 'm5',
-      name: 'Es Cincau Pandan Wangi',
-      category: 'minuman',
-      categoryDetail: 'Minuman Segar',
-      price: 14000,
-      description: 'Cincau lembut segar dengan sirup pandan wangi alami dan santan kelapa gurih.',
-      imageUrl: 'https://images.unsplash.com/photo-1556881286-fc6915169721?w=500&auto=format&fit=crop&q=60',
-      rating: 4.8,
-      reviewCount: 52,
-    ),
-    const MenuItemData(
-      id: 'm6',
-      name: 'Roti Bakar Kaya Butter',
-      category: 'makanan',
-      categoryDetail: 'Camilan',
-      price: 16000,
-      description: 'Roti tebal panggang renyah berpadu selai srikaya wangi dan lelehan salted butter melimpah.',
-      imageUrl: 'https://images.unsplash.com/photo-1584776296944-ab6fb57b0bdd?w=500&auto=format&fit=crop&q=60',
-      rating: 4.7,
-      reviewCount: 45,
-    ),
-  ];
+  late final MenuProvider _menuProvider;
+  late final bool _ownsMenuProvider;
 
   @override
   void initState() {
     super.initState();
-    _loadMenusFromSupabase();
+    _ownsMenuProvider = widget.menuProvider == null;
+    _menuProvider = widget.menuProvider ?? MenuProvider();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _menuProvider.fetchMenus();
+      }
+    });
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
+    if (_ownsMenuProvider) {
+      _menuProvider.dispose();
+    }
     super.dispose();
   }
 
-  /// Sinkronisasi menu langsung dari database Supabase (tabel 'menus')
-  Future<void> _loadMenusFromSupabase() async {
-    if (mounted) {
-      setState(() => _isInitialLoading = true);
-    }
+  void _onSearchChanged(String val) {
+    // Segarkan UI langsung agar tombol hapus kata kunci langsung responsif
+    setState(() {});
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      setState(() {
+        _searchKeyword = val.trim();
+      });
+    });
+  }
 
-    try {
-      final response = await Supabase.instance.client
-          .from(SupabaseConstants.menusTable)
-          .select()
-          .order('name', ascending: true);
-
-      if (response.isNotEmpty) {
-        final List<MenuItemData> supabaseList = [];
-        for (final row in response) {
-          final rawCategory = (row['category'] ?? '').toString().trim();
-          final rawJenis = (row['jenis'] ?? '').toString().trim();
-          final rawDetail = (row['category_detail'] ?? '').toString().trim();
-
-          final combined =
-              '${rawCategory.toLowerCase()} ${rawJenis.toLowerCase()} ${rawDetail.toLowerCase()}';
-          final isDrink =
-              combined.contains('minuman') || combined.contains('kopi');
-
-          final detail = rawDetail.isNotEmpty
-              ? rawDetail
-              : (rawJenis.isNotEmpty
-                    ? rawJenis
-                    : (rawCategory.isNotEmpty &&
-                              rawCategory.toLowerCase() != 'makanan' &&
-                              rawCategory.toLowerCase() != 'minuman'
-                          ? rawCategory
-                          : (isDrink ? 'Minuman Kopi' : 'Makanan Berat')));
-
-          final isAvailVal = row['is_available'];
-          final isAvailable = isAvailVal == null
-              ? true
-              : (isAvailVal == true || isAvailVal == 1);
-
-          supabaseList.add(
-            MenuItemData(
-              id: row['id']?.toString() ?? '',
-              name: row['name']?.toString() ?? 'Menu KoNyoHa',
-              category: isDrink ? 'minuman' : 'makanan',
-              categoryDetail: detail,
-              price: (row['price'] as num?)?.toInt() ?? 0,
-              originalPrice: (row['original_price'] as num?)?.toInt(),
-              description: row['description']?.toString() ?? '',
-              imageUrl: row['image_url']?.toString() ?? '',
-              rating: (row['rating'] as num?)?.toDouble() ?? 4.8,
-              reviewCount: (row['review_count'] as num?)?.toInt() ?? 50,
-              badge: row['badge']?.toString(),
-              isAvailable: isAvailable,
-            ),
-          );
-        }
-
-        if (mounted && supabaseList.isNotEmpty) {
-          setState(() {
-            _allMenuItems
-              ..clear()
-              ..addAll(supabaseList);
-          });
-        }
-      }
-    } catch (e) {
-      debugPrint('Info: Menggunakan data katalog default KoNyoHa: $e');
-    } finally {
-      if (mounted) {
-        setState(() => _isInitialLoading = false);
-      }
-    }
+  void _resetSearchAndFilters() {
+    _searchDebounce?.cancel();
+    _searchController.clear();
+    setState(() {
+      _searchKeyword = '';
+      _selectedCategory = 'Semua';
+      _onlyAvailable = false;
+    });
   }
 
   /// Pencocokan kategori fleksibel antara tab pengunjung & data dari dashboard owner
@@ -213,9 +100,9 @@ class _MenuPengunjungScreenState extends ConsumerState<MenuPengunjungScreen> {
   }
 
   /// Filter menu berdasarkan kategori, ketersediaan, & kata kunci pencarian
-  List<MenuItemData> get _filteredMenuItems {
+  List<MenuItemData> _filterMenuItems(List<MenuItemData> items) {
     final search = _searchKeyword.toLowerCase();
-    return _allMenuItems.where((item) {
+    return items.where((item) {
       final matchesCategory = _matchesCategoryFilter(item, _selectedCategory);
       final matchesAvailability = !_onlyAvailable || item.isAvailable;
       final matchesSearch =
@@ -329,87 +216,102 @@ class _MenuPengunjungScreenState extends ConsumerState<MenuPengunjungScreen> {
   @override
   Widget build(BuildContext context) {
     final cart = ref.watch(cartProvider);
-    final filteredList = _filteredMenuItems;
-    final foodItems = filteredList
-        .where((item) => item.category == 'makanan')
-        .toList();
-    final drinkItems = filteredList
-        .where((item) => item.category == 'minuman')
-        .toList();
-    final totalCartItems = cart.totalItems;
 
-    return Scaffold(
-      backgroundColor: AppTheme.backgroundWhite,
-      body: SafeArea(
-        child: Column(
-          children: [
-            // 1. Header Profil Kafe & Sapaan
-            _buildHeaderSection(),
+    return ListenableBuilder(
+      listenable: _menuProvider,
+      builder: (context, _) {
+        final allMenuItems = _menuProvider.catalogItems;
+        final filteredList = _filterMenuItems(allMenuItems);
+        final foodItems =
+            filteredList.where((item) => item.category == 'makanan').toList();
+        final drinkItems =
+            filteredList.where((item) => item.category == 'minuman').toList();
+        final totalCartItems = cart.totalItems;
+        final isInitialLoading =
+            (!_menuProvider.hasLoadedOnce || _menuProvider.isLoading) &&
+            allMenuItems.isEmpty;
 
-            // 2. Bar Pencarian & Tombol Filter
-            _buildSearchAndFilterBar(),
+        return Scaffold(
+          backgroundColor: AppTheme.backgroundWhite,
+          body: SafeArea(
+            child: Column(
+              children: [
+                // 1. Header Profil Kafe & Sapaan
+                _buildHeaderSection(),
 
-            const SizedBox(height: 10),
+                // 2. Bar Pencarian & Tombol Filter
+                _buildSearchAndFilterBar(),
 
-            // 3. Tab Kategori Menu Horizontal
-            _buildCategoryTabs(),
+                const SizedBox(height: 10),
 
-            const SizedBox(height: 6),
+                // 3. Tab Kategori Menu Horizontal
+                _buildCategoryTabs(allMenuItems),
 
-            // 4. Daftar Katalog Menu Pengunjung
-            Expanded(
-              child: _isInitialLoading && _allMenuItems.isEmpty
-                  ? const LoadingWidget(
-                      size: 72,
-                      color: AppTheme.primaryMaroon,
-                      message: 'MEMUAT MENU',
-                    )
-                  : filteredList.isEmpty
-                  ? _buildEmptyState()
-                  : RefreshIndicator(
-                      color: AppTheme.primaryMaroon,
-                      onRefresh: _loadMenusFromSupabase,
-                      child: ListView(
-                        padding: EdgeInsets.only(
-                          bottom: totalCartItems > 0 ? 110 : 24,
-                        ),
-                        children: [
-                          if (_isInitialLoading)
-                            const LinearProgressIndicator(
-                              minHeight: 2,
+                // Indikator Mode Offline
+                if (_menuProvider.isOfflineMode) _buildOfflineBanner(),
+
+                const SizedBox(height: 6),
+
+                // 4. Daftar Katalog Menu Pengunjung
+                Expanded(
+                  child: isInitialLoading
+                      ? const LoadingWidget(
+                          size: 72,
+                          color: AppTheme.primaryMaroon,
+                          message: 'MEMUAT MENU',
+                        )
+                      : filteredList.isEmpty
+                          ? _buildEmptyState(
+                              isCatalogEmpty: allMenuItems.isEmpty,
+                            )
+                          : RefreshIndicator(
                               color: AppTheme.primaryMaroon,
-                              backgroundColor: Color(0xFFF3E5E5),
+                              onRefresh: _menuProvider.fetchMenus,
+                              child: ListView(
+                                padding: EdgeInsets.only(
+                                  bottom: totalCartItems > 0 ? 110 : 24,
+                                ),
+                                children: [
+                                  if (_menuProvider.isLoading)
+                                    const LinearProgressIndicator(
+                                      minHeight: 2,
+                                      color: AppTheme.primaryMaroon,
+                                      backgroundColor: Color(0xFFF3E5E5),
+                                    ),
+
+                                  // Kelompok Makanan
+                                  if (foodItems.isNotEmpty) ...[
+                                    _buildSectionTitle(
+                                      '🍽️ Makanan Pilihan & Best Seller',
+                                    ),
+                                    ...foodItems.map(_buildMenuCardItem),
+                                  ],
+
+                                  // Banner Info Catatan Dapur
+                                  _buildCookingBanner(),
+
+                                  // Kelompok Minuman
+                                  if (drinkItems.isNotEmpty) ...[
+                                    _buildSectionTitle(
+                                      '🥤 Minuman Segar Pilihan',
+                                    ),
+                                    ...drinkItems.map(_buildMenuCardItem),
+                                  ],
+                                ],
+                              ),
                             ),
-
-                          // Kelompok Makanan
-                          if (foodItems.isNotEmpty) ...[
-                            _buildSectionTitle(
-                              '🍽️ Makanan Pilihan & Best Seller',
-                            ),
-                            ...foodItems.map(_buildMenuCardItem),
-                          ],
-
-                          // Banner Info Catatan Dapur
-                          _buildCookingBanner(),
-
-                          // Kelompok Minuman
-                          if (drinkItems.isNotEmpty) ...[
-                            _buildSectionTitle('🥤 Minuman Segar Pilihan'),
-                            ...drinkItems.map(_buildMenuCardItem),
-                          ],
-                        ],
-                      ),
-                    ),
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
+          ),
 
-      // 5. Floating Cart Summary Bar (Tampil jika ada item di keranjang)
-      bottomSheet: totalCartItems > 0 ? _buildFloatingCartBar() : null,
+          // 5. Floating Cart Summary Bar (Tampil jika ada item di keranjang)
+          bottomSheet: totalCartItems > 0 ? _buildFloatingCartBar() : null,
 
-      // 6. Bottom Navigation Bar (Menu & Checkout -> CartScreen)
-      bottomNavigationBar: _buildBottomNav(totalCartItems),
+          // 6. Bottom Navigation Bar (Menu & Checkout -> CartScreen)
+          bottomNavigationBar: _buildBottomNav(totalCartItems),
+        );
+      },
     );
   }
 
@@ -566,11 +468,7 @@ class _MenuPengunjungScreenState extends ConsumerState<MenuPengunjungScreen> {
               ),
               child: TextField(
                 controller: _searchController,
-                onChanged: (val) {
-                  setState(() {
-                    _searchKeyword = val.trim();
-                  });
-                },
+                onChanged: _onSearchChanged,
                 decoration: InputDecoration(
                   hintText: 'Cari menu favorit Konyoha...',
                   hintStyle: const TextStyle(
@@ -582,10 +480,11 @@ class _MenuPengunjungScreenState extends ConsumerState<MenuPengunjungScreen> {
                     color: AppTheme.textSecondary,
                     size: 20,
                   ),
-                  suffixIcon: _searchKeyword.isNotEmpty
+                  suffixIcon: _searchController.text.isNotEmpty
                       ? IconButton(
                           icon: const Icon(Icons.clear_rounded, size: 18),
                           onPressed: () {
+                            _searchDebounce?.cancel();
                             _searchController.clear();
                             setState(() => _searchKeyword = '');
                           },
@@ -629,7 +528,7 @@ class _MenuPengunjungScreenState extends ConsumerState<MenuPengunjungScreen> {
   }
 
   /// Kategori Menu Horizontal (Pills) dengan jumlah dinamis
-  Widget _buildCategoryTabs() {
+  Widget _buildCategoryTabs(List<MenuItemData> allMenuItems) {
     final categoryNames = [
       {'name': 'Semua', 'icon': Icons.restaurant_rounded},
       {'name': 'Makanan Berat', 'icon': Icons.lunch_dining_rounded},
@@ -647,7 +546,7 @@ class _MenuPengunjungScreenState extends ConsumerState<MenuPengunjungScreen> {
         itemBuilder: (context, index) {
           final cat = categoryNames[index];
           final name = cat['name'] as String;
-          final count = _allMenuItems
+          final count = allMenuItems
               .where((item) => _matchesCategoryFilter(item, name))
               .length;
           final isSelected = _selectedCategory == name;
@@ -784,8 +683,77 @@ class _MenuPengunjungScreenState extends ConsumerState<MenuPengunjungScreen> {
     );
   }
 
-  /// Tampilan Ketika Pencarian Tidak Ditemukan
-  Widget _buildEmptyState() {
+  /// Banner Indikator Mode Offline
+  Widget _buildOfflineBanner() {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF8E1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: AppTheme.warningColor.withValues(alpha: 0.45),
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.cloud_off_rounded,
+            color: AppTheme.warningColor,
+            size: 18,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Mode Offline Aktif',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+                Text(
+                  _menuProvider.offlineMessage ??
+                      'Menampilkan katalog menu default.',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: _menuProvider.isLoading ? null : _menuProvider.fetchMenus,
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text(
+              'Coba Lagi',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Tampilan Ketika Katalog Kosong atau Pencarian Tidak Ditemukan
+  Widget _buildEmptyState({bool isCatalogEmpty = false}) {
+    final title = isCatalogEmpty
+        ? 'Belum ada menu tersedia'
+        : 'Menu tidak ditemukan';
+    final description = isCatalogEmpty
+        ? 'Daftar menu kedai sedang kosong. Muat ulang untuk memeriksa pembaruan.'
+        : (_searchKeyword.isNotEmpty
+              ? 'Tidak ada menu yang cocok dengan "$_searchKeyword". Coba kata kunci lain atau reset filter.'
+              : 'Coba pilih kategori lain atau reset filter yang aktif.');
+
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -793,36 +761,36 @@ class _MenuPengunjungScreenState extends ConsumerState<MenuPengunjungScreen> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
-              Icons.search_off_rounded,
+              isCatalogEmpty
+                  ? Icons.restaurant_menu_rounded
+                  : Icons.search_off_rounded,
               size: 64,
               color: AppTheme.textSecondary.withValues(alpha: 0.5),
             ),
             const SizedBox(height: 12),
-            const Text(
-              'Menu tidak ditemukan',
-              style: TextStyle(
+            Text(
+              title,
+              style: const TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
                 color: AppTheme.textPrimary,
               ),
             ),
             const SizedBox(height: 6),
-            const Text(
-              'Coba cari dengan kata kunci lain atau reset filter kategori.',
+            Text(
+              description,
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppTheme.textSecondary,
+              ),
             ),
             const SizedBox(height: 14),
             OutlinedButton(
-              onPressed: () {
-                _searchController.clear();
-                setState(() {
-                  _searchKeyword = '';
-                  _selectedCategory = 'Semua';
-                  _onlyAvailable = false;
-                });
-              },
-              child: const Text('Reset Filter'),
+              onPressed: isCatalogEmpty
+                  ? _menuProvider.fetchMenus
+                  : _resetSearchAndFilters,
+              child: Text(isCatalogEmpty ? 'Muat Ulang' : 'Reset Filter'),
             ),
           ],
         ),
