@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../data/menu_model.dart';
 import '../../data/menu_repository.dart';
 
+//provider
 class MenuProvider extends ChangeNotifier {
   final MenuRepository _repository = MenuRepository();
 
