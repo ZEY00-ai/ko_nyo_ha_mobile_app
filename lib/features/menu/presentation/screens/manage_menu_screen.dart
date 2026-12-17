@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 // ====== KOMPONEN TIM (sesuaikan path/nama jika berbeda) ======
 import 'package:ko_nyo_ha_mobile_app/core/theme/app_theme.dart';
+import 'package:ko_nyo_ha_mobile_app/features/auth/presentation/widgets/logout_button.dart';
 import 'package:ko_nyo_ha_mobile_app/shared/widgets/loading_widget.dart'; // LoadingWidget()
 
 /// Halaman Katalog & Menu Resto (Owner).
@@ -15,6 +16,7 @@ class ManageMenuScreen extends StatefulWidget {
   final void Function(Map<String, dynamic> menu)? onOpenRecipe;
   final VoidCallback? onAddMenu;
   final VoidCallback? onNotificationTap;
+  final bool showLogout;
 
   const ManageMenuScreen({
     super.key,
@@ -22,6 +24,7 @@ class ManageMenuScreen extends StatefulWidget {
     this.onOpenRecipe,
     this.onAddMenu,
     this.onNotificationTap,
+    this.showLogout = true,
   });
 
   @override
@@ -342,6 +345,7 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
               'Katalog & Menu',
@@ -351,6 +355,7 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
                 color: _maroon,
               ),
             ),
+            if (widget.showLogout) LogoutButton(color: _maroon),
           ],
         ),
         const SizedBox(height: 4),

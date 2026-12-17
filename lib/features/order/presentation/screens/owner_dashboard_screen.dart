@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 // ====== KOMPONEN TIM (sesuaikan path/nama jika berbeda) ======
 import 'package:ko_nyo_ha_mobile_app/core/theme/app_theme.dart';
+import 'package:ko_nyo_ha_mobile_app/features/auth/presentation/widgets/logout_button.dart';
 import 'package:ko_nyo_ha_mobile_app/shared/widgets/loading_widget.dart'; // LoadingWidget()
 
 /// Dashboard Omset Owner.
@@ -17,12 +18,14 @@ class OwnerDashboardScreen extends StatefulWidget {
   final String? ownerName;
   final VoidCallback? onOpenManageMenu;
   final VoidCallback? onNotificationTap;
+  final bool showLogout;
 
   const OwnerDashboardScreen({
     super.key,
     this.ownerName,
     this.onOpenManageMenu,
     this.onNotificationTap,
+    this.showLogout = true,
   });
 
   @override
@@ -457,9 +460,18 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                   ),
                 ),
               ),
-              Text(
-                _dateLabel,
-                style: const TextStyle(fontSize: 10, color: Colors.white70),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    _dateLabel,
+                    style: const TextStyle(fontSize: 10, color: Colors.white70),
+                  ),
+                  if (widget.showLogout) ...[
+                    const SizedBox(width: 4),
+                    const LogoutButton(color: Colors.white),
+                  ],
+                ],
               ),
             ],
           ),

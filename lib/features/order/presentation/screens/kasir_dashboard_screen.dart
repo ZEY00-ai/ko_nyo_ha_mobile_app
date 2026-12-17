@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../shared/widgets/loading_widget.dart';
+import '../../../auth/presentation/widgets/logout_button.dart';
 import '../../data/order_model.dart';
 import '../providers/order_provider.dart';
 import 'order_history_screen.dart';
@@ -41,6 +42,7 @@ class KasirDashboardScreen extends ConsumerWidget {
             icon: const Icon(Icons.refresh),
             onPressed: () => ref.invalidate(ordersProvider),
           ),
+          const LogoutButton(),
         ],
       ),
       body: Column(

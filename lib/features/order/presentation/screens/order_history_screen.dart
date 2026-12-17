@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../auth/presentation/widgets/logout_button.dart';
 import '../widgets/digital_receipt_dialog.dart';
 
 class OrderHistoryScreen extends StatefulWidget {
@@ -120,6 +121,7 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
             onPressed: _isLoading ? null : _loadHistory,
             icon: const Icon(Icons.refresh),
           ),
+          const LogoutButton(),
         ],
       ),
       body: Column(

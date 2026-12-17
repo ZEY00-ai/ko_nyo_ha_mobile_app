@@ -3,6 +3,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/theme/app_theme.dart';
+import 'features/auth/presentation/widgets/logout_button.dart';
 import 'features/menu/presentation/screens/manage_menu_screen.dart';
 import 'features/order/presentation/screens/owner_dashboard_screen.dart';
 
@@ -147,6 +148,7 @@ class _OwnerShellState extends State<OwnerShell> {
               color: AppTheme.primaryMaroon,
             ),
           ),
+          const LogoutButton(color: AppTheme.primaryMaroon),
         ],
       ),
     );
@@ -156,8 +158,11 @@ class _OwnerShellState extends State<OwnerShell> {
   Widget build(BuildContext context) {
     // Halaman dibuat ulang setiap pindah tab.
     final pages = <Widget>[
-      const ManageMenuScreen(),
-      OwnerDashboardScreen(onOpenManageMenu: () => setState(() => _index = 0)),
+      const ManageMenuScreen(showLogout: false),
+      OwnerDashboardScreen(
+        showLogout: false,
+        onOpenManageMenu: () => setState(() => _index = 0),
+      ),
     ];
 
     return Scaffold(
