@@ -49,8 +49,17 @@ class AppTheme {
   static const Color successColor = Color(0xFF388E3C);
   static const Color warningColor = Color(0xFFFFA000);
 
+  /// Warna Contextual Floating Cart Bar (menu pengunjung)
+  static const Color cartBarMaroon = Color(0xFF7A1323);
+  static const Color cartBarRose = Color(0xFFF7E8EA);
+
+  /// Pill search bar & placeholder foto menu
+  static const Color pillBorderRose = Color(0xFFF2D7DC);
+  static const Color placeholderWarmStart = Color(0xFFFFEFD9);
+  static const Color placeholderWarmEnd = Color(0xFFF7D3CF);
+
   // =========================================================================
-  // 2. KONFIGURASI TEMA TERANG GLOBAL 
+  // 2. KONFIGURASI TEMA TERANG GLOBAL
   // Digunakan di app.dart untuk menyelaraskan tampilan APK Pengunjung & Staff
   // =========================================================================
   static ThemeData get lightTheme {
@@ -87,16 +96,16 @@ class AppTheme {
           fontWeight: FontWeight.bold,
           letterSpacing: 0.3,
         ),
-        iconTheme: IconThemeData(
-          color: pureWhite,
-        ),
+        iconTheme: IconThemeData(color: pureWhite),
       ),
 
       // --- Card Theme (Putih bersih dengan bayangan lembut) ---
       cardTheme: CardThemeData(
         color: surfaceWhite,
         elevation: 2,
-        shadowColor: const Color(0x10000000), // Bayangan hitam lembut (transparansi ~6%)
+        shadowColor: const Color(
+          0x10000000,
+        ), // Bayangan hitam lembut (transparansi ~6%)
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
           side: const BorderSide(color: borderGrey, width: 0.8),
@@ -114,10 +123,7 @@ class AppTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
           ),
-          textStyle: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-          ),
+          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
       ),
 
@@ -130,10 +136,7 @@ class AppTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
           ),
-          textStyle: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-          ),
+          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
       ),
 
@@ -141,10 +144,7 @@ class AppTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: primaryMaroon,
-          textStyle: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-          ),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
       ),
 
@@ -152,7 +152,10 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: pureWhite,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
         hintStyle: const TextStyle(color: textSecondary, fontSize: 14),
         labelStyle: const TextStyle(color: textSecondary, fontSize: 14),
         border: OutlineInputBorder(
@@ -257,18 +260,9 @@ class AppTheme {
           fontWeight: FontWeight.w600,
           color: textPrimary,
         ),
-        bodyLarge: TextStyle(
-          fontSize: 15,
-          color: textPrimary,
-        ),
-        bodyMedium: TextStyle(
-          fontSize: 13,
-          color: textPrimary,
-        ),
-        bodySmall: TextStyle(
-          fontSize: 12,
-          color: textSecondary,
-        ),
+        bodyLarge: TextStyle(fontSize: 15, color: textPrimary),
+        bodyMedium: TextStyle(fontSize: 13, color: textPrimary),
+        bodySmall: TextStyle(fontSize: 12, color: textSecondary),
       ),
     );
   }

@@ -1,63 +1,52 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'core/config/app_mode.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/data/auth_repository.dart';
 import 'features/auth/presentation/providers/auth_provider.dart';
-import 'features/auth/presentation/screens/login_screen.dart';
 import 'features/menu/presentation/screens/menu_pengunjung_screen.dart';
 import 'features/order/presentation/screens/kasir_dashboard_screen.dart';
 import 'features/order/presentation/screens/owner_shell.dart';
+import 'shared/widgets/loading_widget.dart';
 
 class KonoYohaApp extends StatelessWidget {
-  final AppMode mode;
-  final StaffRole? requiredRole;
-
-  const KonoYohaApp({super.key, required this.mode, this.requiredRole});
+  const KonoYohaApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return ProviderScope(
       child: MaterialApp(
-        title: mode.appTitle,
+        title: 'KoNyoHa',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
-        home: mode == AppMode.pengunjung
-            ? const MenuPengunjungScreen()
-            : StaffRoleGuard(requiredRole: requiredRole),
+        home: const AppHome(),
       ),
     );
   }
 }
 
-class StaffRoleGuard extends ConsumerWidget {
-  final StaffRole? requiredRole;
-
-  const StaffRoleGuard({super.key, this.requiredRole});
+/// Halaman awal: pengunjung (belum login) -> menu,
+/// staff (sudah login) -> dashboard sesuai role.
+class AppHome extends ConsumerWidget {
+  const AppHome({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authProvider);
 
-    // Spinner hanya saat cek sesi pertama, supaya LoginScreen tidak
-    // dibongkar saat tombol login ditekan (pesan error tetap muncul).
+    // Hanya saat aplikasi baru dibuka (mengecek sesi login)
     if (auth.isLoading && !auth.hasValue && !auth.hasError) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
-
-    final user = auth.valueOrNull;
-    if (user == null) return const LoginScreen();
-
-    if (requiredRole != null && user.role != requiredRole) {
       return const Scaffold(
-        body: Center(child: Text('Anda tidak memiliki akses ke halaman ini.')),
+        body: LoadingWidget(size: 90, color: AppTheme.primaryMaroon),
       );
     }
 
-    return switch (user.role) {
+    final staff = auth.valueOrNull;
+    if (staff == null) return const MenuPengunjungScreen();
+
+    return switch (staff.role) {
       StaffRole.kasir => const KasirDashboardScreen(),
-      StaffRole.pemilik => OwnerShell(ownerName: user.name),
+      StaffRole.pemilik => OwnerShell(ownerName: staff.name),
     };
   }
 }

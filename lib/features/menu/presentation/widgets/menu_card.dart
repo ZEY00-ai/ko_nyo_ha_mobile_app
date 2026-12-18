@@ -6,6 +6,22 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../data/menu_model.dart';
 
+/// Ubah teks menjadi Title Case: "nasi goreng" -> "Nasi Goreng".
+/// Tanda kurung di depan kata ikut ditangani: "(isi 4)" -> "(Isi 4)".
+String _toTitleCase(String text) {
+  return text
+      .trim()
+      .split(RegExp(r'\s+'))
+      .map((word) {
+        final i = word.indexOf(RegExp(r'[A-Za-z]'));
+        if (i < 0) return word;
+        return word.substring(0, i) +
+            word[i].toUpperCase() +
+            word.substring(i + 1).toLowerCase();
+      })
+      .join(' ');
+}
+
 /// Model representasi item menu untuk Katalog Pengunjung
 class MenuItemData {
   final String id;
@@ -58,6 +74,9 @@ class MenuItemData {
   }
 
   bool get isDrink => category.toLowerCase() == 'minuman';
+
+  /// Nama untuk ditampilkan (Title Case otomatis)
+  String get displayName => _toTitleCase(name);
 }
 
 /// Widget Kartu Menu Pengunjung
@@ -154,9 +173,9 @@ class MenuCard extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
 
-                        // Nama Menu
+                        // Nama Menu (Title Case)
                         Text(
-                          item.name,
+                          item.displayName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -238,16 +257,16 @@ class MenuCard extends StatelessWidget {
   /// Bagian Foto / Gambar Menu
   Widget _buildImageSection() {
     final badgeText = !item.isAvailable ? 'Habis' : item.badge;
+    final hasImage = item.imageUrl.trim().isNotEmpty;
 
     return Stack(
       children: [
         ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
+          borderRadius: BorderRadius.circular(14),
+          child: SizedBox(
             width: 95,
             height: 95,
-            color: const Color(0xFFF1F1F1),
-            child: item.imageUrl.isEmpty
+            child: !hasImage
                 ? _buildFallbackThumbnail()
                 : Image.network(
                     item.imageUrl,
@@ -313,14 +332,47 @@ class MenuCard extends StatelessWidget {
     );
   }
 
+  /// Ikon placeholder sesuai kategori menu
+  IconData get _placeholderIcon {
+    final detail = item.categoryDetail.toLowerCase();
+    if (detail.contains('kopi')) return Icons.local_cafe_rounded;
+    if (detail.contains('segar') || item.isDrink) {
+      return Icons.local_drink_rounded;
+    }
+    if (detail.contains('camilan')) return Icons.fastfood_rounded;
+    return Icons.lunch_dining_rounded;
+  }
+
+  /// Placeholder saat foto kosong / gagal dimuat: gradien hangat + ikon kategori
   Widget _buildFallbackThumbnail() {
     return Container(
-      color: const Color(0xFFF3ECEC),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppTheme.placeholderWarmStart, AppTheme.placeholderWarmEnd],
+        ),
+      ),
       child: Center(
-        child: Icon(
-          item.isDrink ? Icons.local_cafe_rounded : Icons.restaurant_rounded,
-          color: AppTheme.primaryMaroon.withValues(alpha: 0.5),
-          size: 36,
+        child: Container(
+          width: 52,
+          height: 52,
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.75),
+            shape: BoxShape.circle,
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x1A7A1323),
+                blurRadius: 8,
+                offset: Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Icon(
+            _placeholderIcon,
+            color: AppTheme.cartBarMaroon,
+            size: 28,
+          ),
         ),
       ),
     );

@@ -3,7 +3,6 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app.dart';
-import 'core/config/app_mode.dart';
 import 'core/constants/supabase_constants.dart';
 
 Future<void> main() async {
@@ -14,22 +13,21 @@ Future<void> main() async {
 
   try {
     await dotenv.load(fileName: '.env');
-
     final envUrl = dotenv.env['SUPABASE_URL']?.trim();
     final envKey = dotenv.env['SUPABASE_ANON_KEY']?.trim();
-
-    if (envUrl != null && envUrl.isNotEmpty) {
-      supabaseUrl = envUrl;
-    }
-
-    if (envKey != null && envKey.isNotEmpty) {
-      supabaseKey = envKey;
-    }
+    if (envUrl != null && envUrl.isNotEmpty) supabaseUrl = envUrl;
+    if (envKey != null && envKey.isNotEmpty) supabaseKey = envKey;
   } catch (e) {
-    debugPrint('File .env tidak ditemukan, menggunakan konfigurasi default.');
+    debugPrint('File .env tidak ditemukan, memakai SupabaseConstants: $e');
   }
 
-  await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseKey);
+  if (supabaseUrl.isEmpty || supabaseKey.isEmpty) {
+    throw StateError(
+      'SUPABASE_URL dan SUPABASE_ANON_KEY wajib diisi di .env atau SupabaseConstants.',
+    );
+  }
 
-  runApp(const KonoYohaApp(mode: AppMode.pengunjung));
+  await Supabase.initialize(url: supabaseUrl, anonKey: supabaseKey);
+
+  runApp(const KonoYohaApp());
 }
