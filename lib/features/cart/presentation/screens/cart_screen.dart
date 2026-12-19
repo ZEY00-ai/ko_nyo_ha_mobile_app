@@ -9,6 +9,7 @@ import '../../../../core/constants/payment_info.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/utils/delivery_validator.dart';
+import '../../../../shared/widgets/swipe_to_pay_button.dart';
 
 class CartScreen extends ConsumerStatefulWidget {
   const CartScreen({super.key});
@@ -23,6 +24,13 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   final _phoneController = TextEditingController();
   final _addressController = TextEditingController();
 
+  // Selama alur bayar berjalan (loading -> centang -> dialog), layar dibekukan
+  // pada isi keranjang saat tombol digeser. Provider mengosongkan keranjang
+  // begitu checkout sukses; tanpa pembekuan, layar langsung berubah jadi
+  // "Keranjang masih kosong" dan animasi tombol terpotong.
+  bool _flowActive = false;
+  CartState? _frozenCart;
+
   @override
   void dispose() {
     _nameController.dispose();
@@ -31,12 +39,63 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     super.dispose();
   }
 
-  Future<void> _handleCheckout() async {
-    if (ref.read(cartProvider).isSubmitting) return;
-    // Validasi nama, HP, dan alamat (khusus delivery).
+  void _showSnack(String message, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: error ? Colors.red : null,
+        ),
+      );
+  }
+
+  void _releaseFlow() {
+    if (!mounted) return;
+    setState(() {
+      _flowActive = false;
+      _frozenCart = null;
+    });
+  }
+
+  /// Dipanggil tombol geser saat dilepas di >= 80%.
+  /// Mengembalikan false bila data belum lengkap.
+  bool _validateBeforePay() {
+    final cart = ref.read(cartProvider);
+    if (cart.items.isEmpty) return false;
+
+    final form = _formKey.currentState;
+    if (form == null) return false;
+
+    // Memvalidasi nama, HP, dan alamat (alamat hanya wajib untuk delivery).
     // Metode pembayaran selalu terisi: default QRIS dan tidak bisa dikosongkan.
-    if (!_formKey.currentState!.validate()) return;
+    final invalid = form.validateGranularly();
+    if (invalid.isEmpty) return true;
+
+    Scrollable.ensureVisible(
+      invalid.first.context,
+      alignment: 0.15,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOut,
+    );
+    _showSnack(
+      cart.effectiveIsDelivery
+          ? 'Lengkapi nama, nomor HP, dan alamat pengantaran dulu ya.'
+          : 'Lengkapi nama dan nomor HP dulu ya.',
+    );
+    return false;
+  }
+
+  /// Dipanggil tombol geser bersamaan dengan animasi loading.
+  /// Mengembalikan null bila gagal.
+  Future<CheckoutSummary?> _submitOrder() async {
     FocusScope.of(context).unfocus();
+
+    setState(() {
+      _frozenCart = ref.read(cartProvider);
+      _flowActive = true;
+    });
 
     try {
       final summary = await ref
@@ -48,27 +107,37 @@ class _CartScreenState extends ConsumerState<CartScreen> {
             deliveryAddress: _addressController.text,
           );
 
-      if (summary == null || !mounted) return;
+      // null = keranjang kosong / checkout lain masih berjalan
+      if (summary == null) _releaseFlow();
+      return summary;
+    } catch (e) {
+      if (!mounted) return null;
+      _releaseFlow();
+      _showSnack('Gagal memproses pesanan: $e', error: true);
+      return null;
+    }
+  }
 
+  /// Dipanggil tombol geser setelah animasi centang selesai.
+  Future<void> _onPaymentSuccess(CheckoutSummary summary) async {
+    if (!mounted) return;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _SuccessDialog(summary: summary),
+    );
+
+    if (!mounted) return;
+
+    if (Navigator.canPop(context)) {
+      // Kembali ke menu. Keranjang sudah dikosongkan oleh provider.
+      Navigator.pop(context, true);
+    } else {
       _nameController.clear();
       _phoneController.clear();
       _addressController.clear();
-
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => _SuccessDialog(summary: summary),
-      );
-
-      if (mounted && Navigator.canPop(context)) Navigator.pop(context, true);
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Gagal memproses pesanan: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
+      _releaseFlow();
     }
   }
 
@@ -150,7 +219,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cart = ref.watch(cartProvider);
+    final liveCart = ref.watch(cartProvider);
+    // Selama alur bayar, tampilkan keranjang yang dibekukan
+    final cart = _frozenCart ?? liveCart;
+    final locked = liveCart.isSubmitting || _flowActive;
 
     // Beri tahu pengguna saat delivery otomatis dibatalkan
     ref.listen<CartState>(cartProvider, (previous, next) {
@@ -164,15 +236,20 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       }
     });
 
-    // Tombol kembali dikunci selama pesanan sedang dikirim
+    // Tombol kembali dikunci selama pesanan sedang diproses
     return PopScope(
-      canPop: !cart.isSubmitting,
+      canPop: !locked,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Keranjang Pesanan'),
           centerTitle: true,
         ),
-        body: cart.items.isEmpty ? _buildEmpty() : _buildContent(cart),
+        body: cart.items.isEmpty
+            ? _buildEmpty()
+            : _buildContent(cart, locked: locked),
+        // Di bottomNavigationBar agar snackbar muncul DI ATAS tombol geser,
+        // tidak menutupinya
+        bottomNavigationBar: cart.items.isEmpty ? null : _buildBottomBar(cart),
       ),
     );
   }
@@ -193,33 +270,26 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     );
   }
 
-  Widget _buildContent(CartState cart) {
+  Widget _buildContent(CartState cart, {required bool locked}) {
     return Form(
       key: _formKey,
-      child: Column(
-        children: [
-          Expanded(
-            // Sengaja bukan ListView: ListView membuang field di luar layar,
-            // sehingga field tersebut lolos dari validate()
-            child: AbsorbPointer(
-              absorbing: cart.isSubmitting,
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    ...cart.items.map(_buildItemCard),
-                    const SizedBox(height: 8),
-                    _buildDeliveryBox(cart),
-                    const SizedBox(height: 16),
-                    ..._buildCustomerFields(cart),
-                  ],
-                ),
-              ),
-            ),
+      // Sengaja bukan ListView: ListView membuang field di luar layar,
+      // sehingga field tersebut lolos dari validate()
+      child: AbsorbPointer(
+        absorbing: locked,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ...cart.items.map(_buildItemCard),
+              const SizedBox(height: 8),
+              _buildDeliveryBox(cart),
+              const SizedBox(height: 16),
+              ..._buildCustomerFields(cart),
+            ],
           ),
-          _buildBottomBar(cart),
-        ],
+        ),
       ),
     );
   }
@@ -479,7 +549,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         key: ValueKey('detail-qris'),
         icon: Icons.qr_code_2,
         child: Text(
-          'Setelah menekan "Pesan Sekarang", kasir akan mengirimkan kode '
+          'Setelah menggeser tombol bayar, kasir akan mengirimkan kode '
           'QRIS KoNyoHa untuk konfirmasi pembayaran.',
           style: TextStyle(fontSize: 13),
         ),
@@ -568,6 +638,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         ],
       ),
       child: SafeArea(
+        top: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -585,25 +656,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               ],
             ),
             const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton(
-                onPressed: cart.isSubmitting ? null : _handleCheckout,
-                child: cart.isSubmitting
-                    ? const SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Text(
-                        'Pesan Sekarang',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-              ),
+            SwipeToPayButton<CheckoutSummary>(
+              amountLabel: CurrencyFormatter.formatRupiah(cart.totalPrice),
+              onValidate: _validateBeforePay,
+              onSubmit: _submitOrder,
+              onCompleted: _onPaymentSuccess,
             ),
           ],
         ),
@@ -744,7 +801,7 @@ class _SuccessDialog extends StatelessWidget {
       canPop: false,
       child: AlertDialog(
         icon: const Icon(Icons.check_circle, color: Colors.green, size: 56),
-        title: const Text('Pesanan Berhasil'),
+        title: const Text('Pembayaran Berhasil'),
         scrollable: true,
         content: Column(
           mainAxisSize: MainAxisSize.min,
