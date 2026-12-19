@@ -12,6 +12,7 @@ class OrderRepository {
     String? customerPhone,
     String orderType = 'dine_in',
     String? deliveryAddress,
+    String? paymentMethod,
     required int totalPrice,
     required List<OrderItemModel> items,
   }) async {
@@ -28,6 +29,11 @@ class OrderRepository {
               deliveryAddress != null &&
               deliveryAddress.trim().isNotEmpty)
             'delivery_address': deliveryAddress.trim(),
+          // Metode pembayaran hanya disimpan untuk pesanan delivery
+          if (orderType == 'delivery' &&
+              paymentMethod != null &&
+              paymentMethod.trim().isNotEmpty)
+            'payment_method': paymentMethod.trim(),
           'total_items': totalItems,
           'total_price': totalPrice,
           'status': 'pending',

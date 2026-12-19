@@ -51,6 +51,7 @@ class OrderModel {
   final String? customerPhone;
   final String orderType; // dine_in, take_away, delivery
   final String? deliveryAddress;
+  final String? paymentMethod; // qris, bank_transfer, cod (hanya delivery)
   final int totalPrice;
   final String status; // pending, processing, delivering, completed, cancelled
   final DateTime? createdAt;
@@ -62,6 +63,7 @@ class OrderModel {
     this.customerPhone,
     this.orderType = 'dine_in',
     this.deliveryAddress,
+    this.paymentMethod,
     required this.totalPrice,
     required this.status,
     this.createdAt,
@@ -76,6 +78,7 @@ class OrderModel {
       customerPhone: map['customer_phone']?.toString(),
       orderType: (map['order_type'] ?? 'dine_in').toString(),
       deliveryAddress: map['delivery_address']?.toString(),
+      paymentMethod: map['payment_method']?.toString(),
       totalPrice: (map['total_price'] as num?)?.toInt() ?? 0,
       status: (map['status'] ?? 'pending').toString(),
       createdAt: DateTime.tryParse('${map['created_at'] ?? ''}')?.toLocal(),

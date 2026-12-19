@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/cart_provider.dart';
 import '../../data/cart_item_model.dart';
+import '../../../order/data/payment_method.dart';
+import '../../../../core/constants/payment_info.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/utils/delivery_validator.dart';
 
@@ -29,6 +33,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
   Future<void> _handleCheckout() async {
     if (ref.read(cartProvider).isSubmitting) return;
+    // Validasi nama, HP, dan alamat (khusus delivery).
+    // Metode pembayaran selalu terisi: default QRIS dan tidak bisa dikosongkan.
     if (!_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
 
@@ -127,6 +133,19 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           .read(cartProvider.notifier)
           .updateCustomization(item.id, note: result);
     }
+  }
+
+  Future<void> _copyAccountNumber(BankAccountInfo account) async {
+    await Clipboard.setData(ClipboardData(text: account.accountNumber));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Nomor rekening ${account.bank} disalin'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
   }
 
   @override
@@ -392,7 +411,147 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           ),
         ),
       ],
+      // Pilihan pembayaran: hanya muncul untuk Delivery, dengan animasi halus
+      AnimatedSize(
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeInOut,
+        alignment: Alignment.topCenter,
+        child: cart.effectiveIsDelivery
+            ? _buildPaymentSection(cart)
+            : const SizedBox(width: double.infinity),
+      ),
     ];
+  }
+
+  // ---------------------------------------------------------------------------
+  // Pilihan metode pembayaran (khusus Delivery)
+  // ---------------------------------------------------------------------------
+
+  IconData _paymentIcon(PaymentMethod method) => switch (method) {
+    PaymentMethod.qris => Icons.qr_code_2,
+    PaymentMethod.bankTransfer => Icons.account_balance_outlined,
+    PaymentMethod.cod => Icons.payments_outlined,
+  };
+
+  Widget _buildPaymentSection(CartState cart) {
+    final notifier = ref.read(cartProvider.notifier);
+    final selected = cart.paymentMethod;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 20),
+        const Text(
+          'Metode Pembayaran',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        ),
+        const SizedBox(height: 12),
+        for (final method in PaymentMethod.values)
+          _PaymentOptionCard(
+            method: method,
+            icon: _paymentIcon(method),
+            isSelected: method == selected,
+            onTap: () => notifier.setPaymentMethod(method),
+          ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeInOut,
+          alignment: Alignment.topCenter,
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 200),
+            layoutBuilder: (currentChild, previousChildren) => Stack(
+              alignment: Alignment.topCenter,
+              children: [
+                ...previousChildren,
+                if (currentChild != null) currentChild,
+              ],
+            ),
+            child: _buildPaymentDetail(selected),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPaymentDetail(PaymentMethod method) {
+    return switch (method) {
+      PaymentMethod.qris => const _PaymentInfoBox(
+        key: ValueKey('detail-qris'),
+        icon: Icons.qr_code_2,
+        child: Text(
+          'Setelah menekan "Pesan Sekarang", kasir akan mengirimkan kode '
+          'QRIS KoNyoHa untuk konfirmasi pembayaran.',
+          style: TextStyle(fontSize: 13),
+        ),
+      ),
+      PaymentMethod.bankTransfer => _PaymentInfoBox(
+        key: const ValueKey('detail-bank'),
+        icon: Icons.account_balance_outlined,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Transfer sesuai total pesanan ke salah satu rekening berikut, '
+              'lalu konfirmasi ke kasir.',
+              style: TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 8),
+            for (final account in PaymentInfo.bankAccounts)
+              _buildBankAccountRow(account),
+          ],
+        ),
+      ),
+      // COD tidak butuh info tambahan
+      PaymentMethod.cod => const SizedBox(
+        key: ValueKey('detail-cod'),
+        width: double.infinity,
+      ),
+    };
+  }
+
+  Widget _buildBankAccountRow(BankAccountInfo account) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  account.bank,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                  ),
+                ),
+                Text(
+                  account.accountNumber,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 15,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+                Text(
+                  'a.n. ${account.accountHolder}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Salin nomor rekening',
+            onPressed: () => _copyAccountNumber(account),
+            icon: const Icon(Icons.copy_rounded, size: 20),
+            color: AppTheme.primaryMaroon,
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildBottomBar(CartState cart) {
@@ -453,6 +612,127 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   }
 }
 
+/// Kartu pilihan metode pembayaran (gaya radio card).
+class _PaymentOptionCard extends StatelessWidget {
+  final PaymentMethod method;
+  final IconData icon;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _PaymentOptionCard({
+    required this.method,
+    required this.icon,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    const radius = BorderRadius.all(Radius.circular(12));
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Semantics(
+        inMutuallyExclusiveGroup: true,
+        selected: isSelected,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          decoration: BoxDecoration(
+            color: isSelected ? AppTheme.cartBarRose : AppTheme.surfaceWhite,
+            borderRadius: radius,
+            border: Border.all(
+              color: isSelected ? AppTheme.primaryMaroon : AppTheme.borderGrey,
+              width: isSelected ? 1.5 : 1,
+            ),
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: radius,
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    Icon(
+                      icon,
+                      color: isSelected
+                          ? AppTheme.primaryMaroon
+                          : AppTheme.textSecondary,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            method.label,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            method.description,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(
+                      isSelected
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_unchecked,
+                      color: isSelected
+                          ? AppTheme.primaryMaroon
+                          : AppTheme.borderGrey,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Kotak info di bawah daftar metode pembayaran.
+class _PaymentInfoBox extends StatelessWidget {
+  final IconData icon;
+  final Widget child;
+
+  const _PaymentInfoBox({super.key, required this.icon, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 2),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceWhite,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.pillBorderRose),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 20, color: AppTheme.primaryMaroon),
+          const SizedBox(width: 8),
+          Expanded(child: child),
+        ],
+      ),
+    );
+  }
+}
+
 class _SuccessDialog extends StatelessWidget {
   final CheckoutSummary summary;
 
@@ -474,6 +754,8 @@ class _SuccessDialog extends StatelessWidget {
             Text('No. HP: ${summary.customerPhone}'),
             Text('Jenis: ${summary.isDelivery ? 'Delivery' : 'Pickup'}'),
             if (summary.isDelivery) Text('Alamat: ${summary.deliveryAddress}'),
+            if (summary.paymentMethod != null)
+              Text('Pembayaran: ${summary.paymentMethod!.label}'),
             const Divider(height: 24),
             for (final item in summary.items)
               Padding(

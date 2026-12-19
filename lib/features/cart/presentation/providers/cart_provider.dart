@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/utils/delivery_validator.dart';
 import '../../../order/data/order_model.dart';
+import '../../../order/data/payment_method.dart';
 import '../../../order/presentation/providers/order_provider.dart';
 import '../../data/cart_item_model.dart';
 
@@ -9,11 +10,13 @@ class CartState {
   final List<CartItemModel> items;
   final bool isDelivery;
   final bool isSubmitting;
+  final PaymentMethod paymentMethod;
 
   const CartState({
     this.items = const [],
     this.isDelivery = false,
     this.isSubmitting = false,
+    this.paymentMethod = PaymentMethod.defaultMethod,
   });
 
   int get totalItems {
@@ -33,11 +36,13 @@ class CartState {
     List<CartItemModel>? items,
     bool? isDelivery,
     bool? isSubmitting,
+    PaymentMethod? paymentMethod,
   }) {
     return CartState(
       items: items ?? this.items,
       isDelivery: isDelivery ?? this.isDelivery,
       isSubmitting: isSubmitting ?? this.isSubmitting,
+      paymentMethod: paymentMethod ?? this.paymentMethod,
     );
   }
 }
@@ -48,6 +53,7 @@ class CheckoutSummary {
   final String customerName;
   final String customerPhone;
   final String? deliveryAddress; // null berarti Pickup
+  final PaymentMethod? paymentMethod; // null berarti Pickup
   final List<CartItemModel> items;
   final int totalItems;
   final double totalPrice;
@@ -56,6 +62,7 @@ class CheckoutSummary {
     required this.customerName,
     required this.customerPhone,
     required this.deliveryAddress,
+    this.paymentMethod,
     required this.items,
     required this.totalItems,
     required this.totalPrice,
@@ -82,6 +89,12 @@ class CartNotifier extends StateNotifier<CartState> {
     if (state.isDeliveryEligible) {
       state = state.copyWith(isDelivery: value);
     }
+  }
+
+  /// Memilih metode pembayaran (hanya relevan untuk pesanan Delivery).
+  void setPaymentMethod(PaymentMethod method) {
+    if (state.isSubmitting) return;
+    state = state.copyWith(paymentMethod: method);
   }
 
   void addItem({
@@ -237,6 +250,8 @@ class CartNotifier extends StateNotifier<CartState> {
         customerName: customerName.trim(),
         customerPhone: DeliveryValidator.cleanPhone(customerPhone),
         deliveryAddress: isDelivery ? (deliveryAddress?.trim() ?? '-') : null,
+        // Metode pembayaran hanya berlaku untuk delivery
+        paymentMethod: isDelivery ? state.paymentMethod : null,
         items: List.unmodifiable(state.items),
         totalItems: state.totalItems,
         totalPrice: state.totalPrice,
@@ -265,6 +280,7 @@ class CartNotifier extends StateNotifier<CartState> {
             customerPhone: summary.customerPhone,
             orderType: summary.isDelivery ? 'delivery' : 'take_away',
             deliveryAddress: summary.deliveryAddress,
+            paymentMethod: summary.paymentMethod?.value,
             totalPrice: summary.totalPrice.toInt(),
             items: orderItems,
           );
