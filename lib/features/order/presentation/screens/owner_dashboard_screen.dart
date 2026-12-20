@@ -1,21 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-// ====== KOMPONEN TIM (sesuaikan path/nama jika berbeda) ======
+import 'package:ko_nyo_ha_mobile_app/core/constants/supabase_constants.dart';
 import 'package:ko_nyo_ha_mobile_app/core/theme/app_theme.dart';
-import 'package:ko_nyo_ha_mobile_app/shared/widgets/loading_widget.dart'; // LoadingWidget()
-import 'package:ko_nyo_ha_mobile_app/features/auth/presentation/widgets/logout_button.dart';
+import 'package:ko_nyo_ha_mobile_app/core/theme/owner_palette.dart';
+import 'package:ko_nyo_ha_mobile_app/core/utils/currency_formatter.dart';
+import 'package:ko_nyo_ha_mobile_app/core/utils/text_formatter.dart';
+import 'package:ko_nyo_ha_mobile_app/shared/widgets/loading_widget.dart';
+import 'package:ko_nyo_ha_mobile_app/shared/widgets/owner_widgets.dart';
 
-/// Dashboard Omset Owner.
+/// Dashboard Owner. Header "KoNyoHa / Owner" + Logout ada di OwnerMainScreen,
+/// jadi layar ini langsung dimulai dari banner.
 ///
 /// Tabel yang dibaca:
-/// - orders      : id, created_at, status, payment_method, total_price
-///                 (total juga dicari di total_amount / total / grand_total)
-/// - order_items : order_id, menu_id, quantity (atau qty), relasi ke menus
-/// - menus       : id, name, price, image_url (lewat relasi order_items)
+/// - orders      : id, created_at, status, order_type, total_price
+/// - order_items : order_id, menu_id, quantity, subtotal (relasi ke menus)
+/// - menus       : name, category, image_url, price
 class OwnerDashboardScreen extends StatefulWidget {
   /// Nama owner untuk sapaan. Kalau kosong, diambil dari akun yang login.
   final String? ownerName;
+
+  // Dua parameter di bawah tidak dipakai lagi; dipertahankan agar
+  // pemanggil lama tidak error.
   final VoidCallback? onOpenManageMenu;
   final VoidCallback? onNotificationTap;
 
@@ -34,32 +40,31 @@ class OwnerDashboardScreen extends StatefulWidget {
 class _TopMenu {
   final String name;
   final String image;
+  final String category;
   int qty = 0;
   int revenue = 0;
 
-  _TopMenu(this.name, this.image);
+  _TopMenu(this.name, this.image, this.category);
 }
 
 class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   // ---------------------------------------------------------------- konstanta
-  static const Color _mintSoft = Color(0xFFEAF7F0);
-  static const Color _dangerSoft = Color(0xFFFEE2E2);
-  static const Color _indigo = Color(0xFF4F46E5);
-  static const Color _indigoSoft = Color(0xFFEEF2FF);
-  static const Color _orange = Color(0xFFF59E0B);
-  static const Color _track = Color(0xFFE5E7EB);
+  static const Color _maroon = OwnerPalette.deepMaroon;
+  static const Color _blush = OwnerPalette.softBlush;
   static const Color _border = AppTheme.borderGrey;
 
-  static const double _costRatio = 0.42; // estimasi HPP = 42% dari harga jual
-  static const int _firstHour = 9;
-  static const int _lastHour = 21;
-
   static const _tabs = ['Hari Ini', 'Minggu Ini', 'Bulan Ini', 'Custom'];
-  static const _vsLabels = [
-    'vs kemarin',
-    'vs minggu lalu',
-    'vs bulan lalu',
-    'vs periode sebelumnya',
+  static const _omsetTitles = [
+    'OMSET HARI INI',
+    'OMSET MINGGU INI',
+    'OMSET BULAN INI',
+    'OMSET CUSTOM',
+  ];
+  static const _prevLabels = [
+    'Kemarin',
+    'Minggu lalu',
+    'Bulan lalu',
+    'Periode sebelumnya',
   ];
   static const _months = [
     'Januari',
@@ -75,11 +80,29 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     'November',
     'Desember',
   ];
+  static const _monthsShort = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'Mei',
+    'Jun',
+    'Jul',
+    'Agu',
+    'Sep',
+    'Okt',
+    'Nov',
+    'Des',
+  ];
+
+  /// Jumlah order_id per query, supaya URL tidak terlalu panjang.
+  static const int _idsPerQuery = 80;
 
   // ---------------------------------------------------------------- state
   SupabaseClient get _client => Supabase.instance.client;
 
   int _tab = 0;
+  int _reqId = 0;
   DateTimeRange? _custom;
   bool _loading = true;
 
@@ -123,20 +146,42 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     }
   }
 
+  /// Periode pembanding (kemarin / minggu lalu / bulan lalu / sebelumnya).
+  DateTimeRange _prevRange(DateTimeRange r) {
+    if (_tab == 2) {
+      return DateTimeRange(
+        start: DateTime(r.start.year, r.start.month - 1, 1),
+        end: r.start,
+      );
+    }
+    final span = r.end.difference(r.start);
+    return DateTimeRange(start: r.start.subtract(span), end: r.start);
+  }
+
   // ---------------------------------------------------------------- data
   String _pgError(Object e) {
     if (e is PostgrestException) return '${e.message} (kode ${e.code})';
     return e.toString();
   }
 
+  Future<List<Map<String, dynamic>>> _fetchItems(List<dynamic> ids) async {
+    final out = <Map<String, dynamic>>[];
+    for (var i = 0; i < ids.length; i += _idsPerQuery) {
+      final end = i + _idsPerQuery > ids.length ? ids.length : i + _idsPerQuery;
+      out.addAll(await _fetchItemsChunk(ids.sublist(i, end)));
+    }
+    return out;
+  }
+
   /// Ambil item pesanan. Kalau relasi order_items -> menus belum ada di
   /// database, ambil data menu secara terpisah supaya dashboard tetap jalan.
-  Future<List<Map<String, dynamic>>> _fetchItems(List<dynamic> ids) async {
-    if (ids.isEmpty) return [];
+  Future<List<Map<String, dynamic>>> _fetchItemsChunk(List<dynamic> ids) async {
     try {
       final r = await _client
-          .from('order_items')
-          .select('*, menus(name, image_url, price)')
+          .from(SupabaseConstants.orderItemsTable)
+          .select(
+            '*, ${SupabaseConstants.menusTable}(name, category, image_url, price)',
+          )
           .inFilter('order_id', ids);
       return List<Map<String, dynamic>>.from(r);
     } on PostgrestException catch (e) {
@@ -145,7 +190,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     }
 
     final r = await _client
-        .from('order_items')
+        .from(SupabaseConstants.orderItemsTable)
         .select()
         .inFilter('order_id', ids);
     final items = List<Map<String, dynamic>>.from(r);
@@ -157,8 +202,8 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
         .toList();
     if (menuIds.isNotEmpty) {
       final rm = await _client
-          .from('menus')
-          .select('id, name, image_url, price')
+          .from(SupabaseConstants.menusTable)
+          .select('id, name, category, image_url, price')
           .inFilter('id', menuIds);
       final byId = {
         for (final m in List<Map<String, dynamic>>.from(rm))
@@ -172,21 +217,23 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   }
 
   Future<void> _load() async {
+    final reqId = ++_reqId;
     setState(() => _loading = true);
+
     final r = _range();
-    final prevStart = r.start.subtract(r.end.difference(r.start));
+    final p = _prevRange(r);
 
     try {
       final res = await _client
-          .from('orders')
-          .select()
-          .gte('created_at', prevStart.toUtc().toIso8601String())
+          .from(SupabaseConstants.ordersTable)
+          .select('id, created_at, status, order_type, total_price')
+          .gte('created_at', p.start.toUtc().toIso8601String())
           .lt('created_at', r.end.toUtc().toIso8601String());
       final all = List<Map<String, dynamic>>.from(res)
           .where((o) => !_isCancelled(o))
           .toList();
 
-      // pisahkan periode ini dan periode sebelumnya
+      // pisahkan periode ini dan periode pembanding
       final cur = <Map<String, dynamic>>[];
       final prev = <Map<String, dynamic>>[];
       for (final o in all) {
@@ -204,7 +251,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
         warning = 'order_items: ${_pgError(e)}';
       }
 
-      if (!mounted) return;
+      if (!mounted || reqId != _reqId) return;
       setState(() {
         _orders = cur;
         _prevOrders = prev;
@@ -213,7 +260,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
       });
       if (warning != null) _snack('Sebagian data gagal dimuat -> $warning');
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || reqId != _reqId) return;
       setState(() => _loading = false);
       _snack('Gagal memuat orders: ${_pgError(e)}');
     }
@@ -247,13 +294,9 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     return int.tryParse(v?.toString() ?? '') ?? 0;
   }
 
-  int _total(Map<String, dynamic> o) => _int(
-    o['total_price'] ?? o['total_amount'] ?? o['total'] ?? o['grand_total'],
-  );
-
   bool _isCancelled(Map<String, dynamic> o) {
     final s = (o['status'] ?? '').toString().toLowerCase();
-    return s == 'dibatalkan' || s == 'batal' || s == 'cancelled';
+    return s == 'cancelled' || s == 'dibatalkan' || s == 'batal';
   }
 
   DateTime? _created(Map<String, dynamic> o) {
@@ -262,21 +305,11 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     return DateTime.tryParse(v.toString())?.toLocal();
   }
 
-  String _rupiah(int amount) {
-    final digits = amount.abs().toString();
-    final buf = StringBuffer();
-    for (var i = 0; i < digits.length; i++) {
-      if (i > 0 && (digits.length - i) % 3 == 0) buf.write('.');
-      buf.write(digits[i]);
-    }
-    return '${amount < 0 ? '-' : ''}Rp ${buf.toString()}';
-  }
+  int _countType(String type) =>
+      _orders.where((o) => (o['order_type'] ?? '').toString() == type).length;
 
-  String _shortRp(num v) {
-    if (v >= 1000000) return 'Rp ${(v / 1000000).toStringAsFixed(1)}jt';
-    if (v >= 1000) return 'Rp ${(v / 1000).round()}rb';
-    return 'Rp ${v.round()}';
-  }
+  String _fmtDate(DateTime d) =>
+      '${d.day} ${_monthsShort[d.month - 1]} ${d.year}';
 
   String get _name {
     if (widget.ownerName != null && widget.ownerName!.isNotEmpty) {
@@ -290,97 +323,75 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     return 'Owner';
   }
 
-  String get _shift {
-    final h = DateTime.now().hour;
-    if (h < 11) return 'PAGI';
-    if (h < 15) return 'SIANG';
-    if (h < 18) return 'SORE';
-    return 'MALAM';
-  }
-
   String get _dateLabel {
     final n = DateTime.now();
     return '${n.day} ${_months[n.month - 1]} ${n.year}';
   }
 
+  String _compareText(int revenue, int prevRevenue) {
+    if (prevRevenue > 0) {
+      return '${_prevLabels[_tab]}: ${CurrencyFormatter.formatRupiah(prevRevenue)}';
+    }
+    return revenue == 0
+        ? 'Menunggu transaksi'
+        : '${_prevLabels[_tab]}: belum ada transaksi';
+  }
+
   // ---------------------------------------------------------------- build
   @override
   Widget build(BuildContext context) {
-    final revenue = _orders.fold<int>(0, (s, o) => s + _total(o));
-    final prevRevenue = _prevOrders.fold<int>(0, (s, o) => s + _total(o));
-    final growth = prevRevenue > 0
-        ? (revenue - prevRevenue) / prevRevenue * 100
-        : null;
+    final revenue = _orders.fold<int>(0, (s, o) => s + _int(o['total_price']));
+    final prevRevenue = _prevOrders.fold<int>(
+      0,
+      (s, o) => s + _int(o['total_price']),
+    );
     final count = _orders.length;
     final avg = count == 0 ? 0 : (revenue / count).round();
-    final profit = (revenue * (1 - _costRatio)).round();
-    final vs = _vsLabels[_tab];
 
     return Scaffold(
-      backgroundColor: AppTheme.backgroundWhite,
+      backgroundColor: OwnerPalette.warmOffWhite,
       body: SafeArea(
         child: Stack(
           children: [
             RefreshIndicator(
-              color: AppTheme.primaryMaroon,
+              color: _maroon,
               onRefresh: _load,
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
                 children: [
                   _banner(),
-                  const SizedBox(height: 12),
-                  _tabRow(),
-                  const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: _statCard(
-                          icon: Icons.account_balance_wallet_outlined,
-                          title: 'OMSET ${_tabs[_tab].toUpperCase()}',
-                          value: _rupiah(revenue),
-                          sub: growth == null
-                              ? vs
-                              : '$vs ${_rupiah(prevRevenue)}',
-                          badge: growth == null
-                              ? null
-                              : '${growth >= 0 ? '↗' : '↘'} ${growth.abs().toStringAsFixed(1)}%',
-                          badgeGood: (growth ?? 0) >= 0,
+                  const SizedBox(height: 14),
+                  _periodChips(),
+                  const SizedBox(height: 14),
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: _metricCard(
+                            icon: Icons.account_balance_wallet_outlined,
+                            title: _omsetTitles[_tab],
+                            value: CurrencyFormatter.formatRupiah(revenue),
+                            sub: _compareText(revenue, prevRevenue),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _statCard(
-                          icon: Icons.receipt_long_outlined,
-                          title: 'TOTAL TRANSAKSI',
-                          value: '$count Pesanan',
-                          sub: 'Rata-rata ${_rupiah(avg)}/order',
-                          badge: '$count Struk',
-                          neutralBadge: true,
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _metricCard(
+                            icon: Icons.receipt_long_outlined,
+                            title: 'TOTAL TRANSAKSI',
+                            value: '$count Pesanan',
+                            sub:
+                                'Rata-rata ${CurrencyFormatter.formatRupiah(avg)}/order',
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 10),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: _statCard(
-                          icon: Icons.savings_outlined,
-                          title: 'LABA KOTOR EST.',
-                          value: _rupiah(profit),
-                          sub: 'HPP Bahan: ${_rupiah(revenue - profit)}',
-                          badge: 'Margin ${((1 - _costRatio) * 100).round()}%',
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(child: _paymentCard()),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  _hourlyCard(),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
+                  _serviceCard(),
+                  const SizedBox(height: 18),
                   _topMenuSection(),
                 ],
               ),
@@ -392,17 +403,14 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     );
   }
 
-  // ---------------------------------------------------------------- header
+  // ---------------------------------------------------------------- banner & filter
   Widget _banner() {
     return Container(
-      padding: const EdgeInsets.all(16),
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [AppTheme.primaryMaroon, AppTheme.primaryDarkMaroon],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
+        color: _maroon,
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -411,260 +419,177 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
                   color: Colors.white.withOpacity(0.18),
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(20),
                 ),
-                child: Text(
-                  'TOKO BUKA • SHIFT $_shift',
-                  style: const TextStyle(
-                    fontSize: 9,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                  ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.circle, size: 7, color: Color(0xFF4ADE80)),
+                    SizedBox(width: 6),
+                    Text(
+                      'TOKO BUKA',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.5,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              // Tanggal + tombol logout
-              Row(
-                children: [
-                  Text(
+              Flexible(
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: Text(
                     _dateLabel,
-                    style: const TextStyle(fontSize: 10, color: Colors.white70),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, color: Colors.white70),
                   ),
-                  const SizedBox(width: 4),
-                  // Ikon putih supaya terlihat di atas banner maroon
-                  const LogoutButton(color: Colors.white),
-                ],
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 16),
           Text(
             'Selamat Datang, $_name',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-              fontSize: 20,
+              fontSize: 21,
               fontWeight: FontWeight.w900,
               color: Colors.white,
             ),
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 4),
           const Text(
-            'Pantau Usaha • KONYOHA Indonesian Culinery',
-            style: TextStyle(fontSize: 11, color: Colors.white70),
-          ),
-          const SizedBox(height: 12),
-          const Row(
-            children: [
-              Icon(Icons.verified_outlined, size: 15, color: Colors.white),
-              SizedBox(width: 6),
-              Text(
-                'Performa Kasir & Dapur Optimal',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
-            ],
+            'Pantau Usaha • KONYOHA Indonesian Culinary',
+            style: TextStyle(fontSize: 11.5, color: Colors.white70),
           ),
         ],
       ),
     );
   }
 
-  Widget _tabRow() {
-    return SizedBox(
-      height: 34,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: _tabs.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
-        itemBuilder: (_, i) {
-          final sel = _tab == i;
-          return InkWell(
-            borderRadius: BorderRadius.circular(20),
-            onTap: () {
-              if (i == 3) {
-                _pickCustom();
-              } else {
-                setState(() => _tab = i);
-                _load();
-              }
+  Widget _periodChips() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 36,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: _tabs.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (_, i) {
+              final sel = _tab == i;
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  if (i == 3) {
+                    _pickCustom();
+                  } else if (_tab != i) {
+                    setState(() => _tab = i);
+                    _load();
+                  }
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: sel ? _maroon : Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: sel ? _maroon : _border),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (i == 3) ...[
+                        Icon(
+                          Icons.date_range,
+                          size: 14,
+                          color: sel ? Colors.white : _maroon,
+                        ),
+                        const SizedBox(width: 5),
+                      ],
+                      Text(
+                        _tabs[i],
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: sel ? Colors.white : AppTheme.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
             },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: sel ? AppTheme.primaryMaroon : Colors.white,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: sel ? AppTheme.primaryMaroon : _border,
-                ),
-              ),
-              child: Text(
-                _tabs[i],
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: sel ? Colors.white : AppTheme.textPrimary,
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------- komponen kecil
-  BoxDecoration _box() => BoxDecoration(
-    color: Colors.white,
-    borderRadius: BorderRadius.circular(14),
-    border: Border.all(color: _border),
-  );
-
-  Widget _iconBox(IconData icon) => Container(
-    width: 26,
-    height: 26,
-    decoration: BoxDecoration(
-      color: AppTheme.primaryMaroon.withOpacity(0.08),
-      borderRadius: BorderRadius.circular(7),
-    ),
-    child: Icon(icon, size: 15, color: AppTheme.primaryMaroon),
-  );
-
-  Widget _badge(String text, Color bg, Color fg, {double size = 9}) =>
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Text(
-          text,
-          style: TextStyle(
-            fontSize: size,
-            fontWeight: FontWeight.w800,
-            color: fg,
           ),
         ),
-      );
-
-  Widget _bar(double value, double height) => ClipRRect(
-    borderRadius: BorderRadius.circular(4),
-    child: LinearProgressIndicator(
-      value: value,
-      minHeight: height,
-      backgroundColor: _track,
-      color: AppTheme.primaryMaroon,
-    ),
-  );
-
-  Widget _label(String text) => Text(
-    text,
-    style: const TextStyle(
-      fontSize: 9,
-      fontWeight: FontWeight.w800,
-      color: AppTheme.textSecondary,
-    ),
-  );
-
-  Widget _thumb(String url, double size) {
-    final fallback = Container(
-      width: size,
-      height: size,
-      color: AppTheme.primaryMaroon.withOpacity(0.08),
-      child: const Icon(
-        Icons.restaurant,
-        size: 18,
-        color: AppTheme.primaryMaroon,
-      ),
-    );
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
-      child: url.isEmpty
-          ? fallback
-          : Image.network(
-              url,
-              width: size,
-              height: size,
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => fallback,
+        if (_tab == 3 && _custom != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8, left: 4),
+            child: Text(
+              '${_fmtDate(_custom!.start)} – ${_fmtDate(_custom!.end)}',
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.textSecondary,
+              ),
             ),
+          ),
+      ],
     );
   }
 
-  Widget _legend(Color c, String t) => Row(
-    children: [
-      Container(
-        width: 8,
-        height: 8,
-        decoration: BoxDecoration(
-          color: c,
-          borderRadius: BorderRadius.circular(2),
-        ),
-      ),
-      const SizedBox(width: 4),
-      Text(
-        t,
-        style: const TextStyle(fontSize: 9, color: AppTheme.textSecondary),
-      ),
-    ],
-  );
-
-  // ---------------------------------------------------------------- kartu statistik
-  Widget _statCard({
+  // ---------------------------------------------------------------- kartu metrik
+  Widget _metricCard({
     required IconData icon,
     required String title,
     required String value,
     required String sub,
-    String? badge,
-    bool badgeGood = true,
-    bool neutralBadge = false,
   }) {
-    final badgeBg = neutralBadge
-        ? _indigoSoft
-        : (badgeGood ? _mintSoft : _dangerSoft);
-    final badgeFg = neutralBadge
-        ? _indigo
-        : (badgeGood ? AppTheme.successColor : AppTheme.errorColor);
-
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: _box(),
+    return OwnerCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _iconBox(icon),
-              if (badge != null) _badge(badge, badgeBg, badgeFg),
-            ],
+          OwnerIconBox(icon),
+          const SizedBox(height: 10),
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.4,
+              color: AppTheme.textSecondary,
+            ),
           ),
-          const SizedBox(height: 8),
-          _label(title),
-          const SizedBox(height: 2),
+          const SizedBox(height: 4),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
             child: Text(
               value,
               style: const TextStyle(
-                fontSize: 17,
+                fontSize: 20,
                 fontWeight: FontWeight.w900,
-                color: AppTheme.primaryMaroon,
+                color: _maroon,
               ),
             ),
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 4),
           Text(
             sub,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-              fontSize: 9.5,
+              fontSize: 10.5,
               color: AppTheme.textSecondary,
             ),
           ),
@@ -673,203 +598,84 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     );
   }
 
-  Widget _paymentCard() {
+  // ---------------------------------------------------------------- tipe layanan
+  Widget _serviceCard() {
     final total = _orders.length;
-    final qris = _orders
-        .where(
-          (o) => (o['payment_method'] ?? '').toString().toLowerCase().contains(
-            'qris',
-          ),
-        )
-        .length;
-    final qrisPct = total == 0 ? 0 : (qris / total * 100).round();
-    final cashPct = total == 0 ? 0 : 100 - qrisPct;
-
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: _box(),
+    return OwnerCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _iconBox(Icons.qr_code_2),
-              _badge('Non-Tunai Dominan', _indigoSoft, _indigo, size: 8),
-            ],
-          ),
-          const SizedBox(height: 8),
-          _label('METODE BAYAR'),
-          const SizedBox(height: 2),
-          Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(
-                  text: 'QRIS $qrisPct%',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w900,
-                    color: AppTheme.primaryMaroon,
-                  ),
-                ),
-                TextSpan(
-                  text: '  •  Tunai $cashPct%',
-                  style: const TextStyle(
-                    fontSize: 10,
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
-              ],
+          const Text(
+            'Ringkasan Tipe Layanan',
+            style: TextStyle(
+              fontSize: 14.5,
+              fontWeight: FontWeight.w800,
+              color: AppTheme.textPrimary,
             ),
           ),
-          const SizedBox(height: 8),
-          _bar(total == 0 ? 0 : qrisPct / 100, 6),
+          const SizedBox(height: 2),
+          const Text(
+            'Jumlah pesanan berdasarkan tipe layanan',
+            style: TextStyle(fontSize: 10.5, color: AppTheme.textSecondary),
+          ),
+          const SizedBox(height: 14),
+          _serviceRow(
+            Icons.restaurant_outlined,
+            'Dine-In',
+            _countType('dine_in'),
+            total,
+          ),
+          const SizedBox(height: 12),
+          _serviceRow(
+            Icons.takeout_dining_outlined,
+            'Take-Away',
+            _countType('take_away'),
+            total,
+          ),
+          const SizedBox(height: 12),
+          _serviceRow(
+            Icons.delivery_dining_outlined,
+            'Delivery (>8 item)',
+            _countType('delivery'),
+            total,
+          ),
         ],
       ),
     );
   }
 
-  // ---------------------------------------------------------------- grafik per jam
-  Widget _hourlyCard() {
-    const n = _lastHour - _firstHour + 1;
-    const chartH = 86.0;
-
-    final byHour = List<double>.filled(n, 0);
-    for (final o in _orders) {
-      final t = _created(o);
-      if (t == null || t.hour < _firstHour || t.hour > _lastHour) continue;
-      byHour[t.hour - _firstHour] += _total(o).toDouble();
-    }
-    final maxV = byHour.fold<double>(0, (a, b) => b > a ? b : a);
-
-    // cari puncak pertama & kedua
-    final idx = List<int>.generate(n, (i) => i)
-      ..sort((a, b) => byHour[b].compareTo(byHour[a]));
-    final peak = maxV > 0 ? idx[0] : -1;
-    final second = (maxV > 0 && byHour[idx[1]] > 0) ? idx[1] : -1;
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: _box(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  Widget _serviceRow(IconData icon, String label, int count, int total) {
+    return Row(
+      children: [
+        OwnerIconBox(icon, size: 30),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Tren Penjualan per Jam',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                      color: AppTheme.textPrimary,
-                    ),
-                  ),
-                  Text(
-                    'Jam operasional 09.00 - 21.00 WIB',
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: AppTheme.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: _dangerSoft,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  peak >= 0
-                      ? '${_firstHour + peak}:00 Sibuk'
-                      : 'Belum ada data',
-                  style: const TextStyle(
-                    fontSize: 9,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.errorColor,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (peak >= 0)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: AppTheme.primaryMaroon.withOpacity(0.06),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                'Peak pkl ${_firstHour + peak}:00: ${_shortRp(byHour[peak])}'
-                '${second >= 0 ? '  •  Puncak ke-2 pkl ${_firstHour + second}:00: ${_shortRp(byHour[second])}' : ''}',
+              Text(
+                label,
                 style: const TextStyle(
-                  fontSize: 10,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
                   color: AppTheme.textPrimary,
                 ),
               ),
-            ),
-          const SizedBox(height: 10),
-          SizedBox(
-            height: chartH + 18,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: List.generate(n, (i) {
-                final h = maxV == 0
-                    ? 4.0
-                    : (byHour[i] / maxV * chartH).clamp(4.0, chartH);
-                final color = i == peak
-                    ? AppTheme.primaryMaroon
-                    : (i == second
-                          ? _orange
-                          : AppTheme.primaryMaroon.withOpacity(0.14));
-                return Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        Container(
-                          height: h,
-                          decoration: BoxDecoration(
-                            color: color,
-                            borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(4),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${_firstHour + i}'.padLeft(2, '0'),
-                          style: const TextStyle(
-                            fontSize: 8,
-                            color: AppTheme.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              _legend(AppTheme.primaryMaroon, 'Siang Ramai'),
-              const SizedBox(width: 12),
-              _legend(_orange, 'Malam Ramai'),
-              const SizedBox(width: 12),
-              _legend(AppTheme.primaryMaroon.withOpacity(0.14), 'Normal'),
+              const SizedBox(height: 5),
+              OwnerBar(value: total == 0 ? 0 : count / total),
             ],
           ),
-        ],
-      ),
+        ),
+        const SizedBox(width: 12),
+        Text(
+          '$count Pesanan',
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            color: _maroon,
+          ),
+        ),
+      ],
     );
   }
 
@@ -877,22 +683,30 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   List<_TopMenu> _topMenus() {
     final agg = <String, _TopMenu>{};
     for (final it in _items) {
-      final menu = it['menus'] is Map ? it['menus'] as Map : const {};
-      final key = (it['menu_id'] ?? menu['name'] ?? '').toString();
-      if (key.isEmpty) continue;
+      final key = it['menu_id']?.toString();
+      if (key == null || key.isEmpty) continue;
 
-      final qty = _int(it['quantity'] ?? it['qty'] ?? 1);
+      final Map menu = it['menus'] is Map ? it['menus'] as Map : const {};
+      final qty = _int(it['quantity'] ?? 1);
+      var sub = _int(it['subtotal']);
+      if (sub == 0) sub = qty * _int(menu['price']);
+
       final entry = agg.putIfAbsent(
         key,
         () => _TopMenu(
-          (menu['name'] ?? 'Menu').toString(),
+          TextFormatter.titleCase((menu['name'] ?? 'Menu').toString()),
           (menu['image_url'] ?? '').toString(),
+          (menu['category'] ?? '').toString().trim().toLowerCase(),
         ),
       );
       entry.qty += qty;
-      entry.revenue += qty * _int(menu['price']);
+      entry.revenue += sub;
     }
-    final list = agg.values.toList()..sort((a, b) => b.qty.compareTo(a.qty));
+    final list = agg.values.toList()
+      ..sort((a, b) {
+        final c = b.qty.compareTo(a.qty);
+        return c != 0 ? c : b.revenue.compareTo(a.revenue);
+      });
     return list.take(3).toList();
   }
 
@@ -903,98 +717,117 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'Top Menu Terlaris',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
-                color: AppTheme.textPrimary,
-              ),
-            ),
-            Text(
-              'Lihat Semua',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: AppTheme.primaryMaroon,
-              ),
-            ),
-          ],
+        const Text(
+          'Top Menu Terlaris',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+            color: AppTheme.textPrimary,
+          ),
         ),
         const SizedBox(height: 10),
-        if (top.isEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 24),
-            decoration: _box(),
-            child: const Center(
-              child: Text(
-                'Belum ada penjualan pada periode ini.',
-                style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
-              ),
-            ),
-          ),
-        for (final m in top) _topMenuRow(m, maxQty),
+        if (top.isEmpty) _emptyTopMenu(),
+        for (var i = 0; i < top.length; i++) _topMenuRow(i + 1, top[i], maxQty),
       ],
     );
   }
 
-  Widget _topMenuRow(_TopMenu m, int maxQty) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(10),
-      decoration: _box(),
-      child: Row(
-        children: [
-          _thumb(m.image, 50),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  m.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Kontribusi ${_rupiah(m.revenue)}',
-                  style: const TextStyle(
-                    fontSize: 10,
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                _bar(m.qty / maxQty, 5),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: _dangerSoft,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              '${m.qty} Porsi',
-              style: const TextStyle(
-                fontSize: 9.5,
+  Widget _emptyTopMenu() {
+    return const OwnerCard(
+      padding: EdgeInsets.symmetric(vertical: 26, horizontal: 20),
+      child: SizedBox(
+        width: double.infinity,
+        child: Column(
+          children: [
+            OwnerIconBox(Icons.local_fire_department_outlined, size: 44),
+            SizedBox(height: 12),
+            Text(
+              'Belum ada menu terlaris',
+              style: TextStyle(
+                fontSize: 13,
                 fontWeight: FontWeight.w800,
-                color: AppTheme.errorColor,
+                color: AppTheme.textPrimary,
               ),
             ),
-          ),
-        ],
+            SizedBox(height: 4),
+            Text(
+              'Peringkat menu akan muncul di sini setelah ada pesanan pada periode ini.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.4,
+                color: AppTheme.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _topMenuRow(int rank, _TopMenu m, int maxQty) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: OwnerCard(
+        padding: const EdgeInsets.all(10),
+        child: Row(
+          children: [
+            Container(
+              width: 30,
+              height: 30,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: _blush,
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Text(
+                '#$rank',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w900,
+                  color: _maroon,
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            MenuThumb(imageUrl: m.image, category: m.category, size: 48),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    m.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    CurrencyFormatter.formatRupiah(m.revenue),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  OwnerBar(value: m.qty / maxQty, height: 5),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            OwnerPill(
+              '${m.qty} terjual',
+              background: _blush,
+              foreground: _maroon,
+            ),
+          ],
+        ),
       ),
     );
   }

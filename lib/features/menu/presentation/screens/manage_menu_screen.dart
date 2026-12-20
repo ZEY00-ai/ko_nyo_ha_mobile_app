@@ -1,19 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-// ====== KOMPONEN TIM (sesuaikan path/nama jika berbeda) ======
+import 'package:ko_nyo_ha_mobile_app/core/constants/supabase_constants.dart';
 import 'package:ko_nyo_ha_mobile_app/core/theme/app_theme.dart';
-import 'package:ko_nyo_ha_mobile_app/shared/widgets/loading_widget.dart'; // LoadingWidget()
+import 'package:ko_nyo_ha_mobile_app/core/theme/owner_palette.dart';
+import 'package:ko_nyo_ha_mobile_app/core/utils/currency_formatter.dart';
+import 'package:ko_nyo_ha_mobile_app/core/utils/text_formatter.dart';
 import 'package:ko_nyo_ha_mobile_app/features/menu/data/menu_model.dart';
+import 'package:ko_nyo_ha_mobile_app/shared/widgets/loading_widget.dart';
+import 'package:ko_nyo_ha_mobile_app/shared/widgets/owner_widgets.dart';
 
-/// Halaman Katalog & Menu Resto (Owner).
+/// Halaman Katalog & Menu (Owner).
 ///
-/// Kolom tabel `menus` yang dipakai:
-/// id, name, category, jenis, price, image_url, is_available.
+/// Kolom tabel `menus` yang dipakai di layar ini:
+/// id, name, category ('makanan' / 'minuman'), jenis (opsional),
+/// price, image_url, is_available.
 class ManageMenuScreen extends StatefulWidget {
   final void Function(MenuModel menu)? onEditMenu;
-  final void Function(MenuModel menu)? onOpenRecipe;
   final VoidCallback? onAddMenu;
+
+  // Dua parameter di bawah tidak dipakai lagi; dipertahankan agar
+  // pemanggil lama tidak error.
+  final void Function(MenuModel menu)? onOpenRecipe;
   final VoidCallback? onNotificationTap;
 
   const ManageMenuScreen({
@@ -29,31 +37,27 @@ class ManageMenuScreen extends StatefulWidget {
 }
 
 class _ManageMenuScreenState extends State<ManageMenuScreen> {
-  // Warna utama & status diambil dari AppTheme (core/theme/app_theme.dart)
-  static const Color _mintSoft = Color(0xFFEAF7F0);
-  static const Color _mintText = AppTheme.successColor;
-  static const Color _dangerSoft = Color(0xFFFEE2E2);
-  static const Color _dangerText = AppTheme.errorColor;
+  static const Color _maroon = OwnerPalette.deepMaroon;
+  static const Color _blush = OwnerPalette.softBlush;
   static const Color _border = AppTheme.borderGrey;
+  static const Color _ok = AppTheme.successColor;
+  static const Color _bad = AppTheme.errorColor;
+
+  static const _categoryLabels = <String, String>{
+    'semua': 'Semua Menu',
+    'makanan': 'Makanan',
+    'minuman': 'Minuman',
+  };
+  static const _sortOptions = ['Nama A-Z', 'Harga Tertinggi', 'Harga Terendah'];
 
   final _searchController = TextEditingController();
   List<MenuModel> _menus = [];
   bool _isLoading = true;
   String _query = '';
-  String _selectedCategory = 'Semua Menu';
-  String _sortBy = 'Paling Menguntungkan';
-
-  final _categories = const [
-    'Semua Menu',
-    'Makanan Berat',
-    'Minuman & Kopi',
-    'Camilan',
-  ];
-
-  static const String _menusTable = 'menus';
+  String _selectedCategory = 'semua';
+  String _sortBy = _sortOptions.first;
 
   SupabaseClient get _client => Supabase.instance.client;
-  Color get _maroon => AppTheme.primaryMaroon;
 
   @override
   void initState() {
@@ -72,7 +76,7 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
     setState(() => _isLoading = true);
     try {
       final res = await _client
-          .from(_menusTable)
+          .from(SupabaseConstants.menusTable)
           .select()
           .order('name', ascending: true);
       if (!mounted) return;
@@ -100,7 +104,7 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
     setState(() => _menus[i] = prev.copyWith(isAvailable: value));
     try {
       final res = await _client
-          .from(_menusTable)
+          .from(SupabaseConstants.menusTable)
           .update({'is_available': value})
           .eq('id', menu.id!)
           .select();
@@ -123,20 +127,22 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (_) =>
-          _MenuFormSheet(menu: menu, categories: _categories.skip(1).toList()),
+      builder: (_) => _MenuFormSheet(menu: menu),
     );
     if (result == null || !mounted) return;
 
     setState(() => _isLoading = true);
     try {
       if (menu == null) {
-        await _client.from(_menusTable).insert(result.toJson()).select();
+        await _client
+            .from(SupabaseConstants.menusTable)
+            .insert(result.toJson())
+            .select();
         if (!mounted) return;
         _snack('Menu berhasil ditambahkan');
       } else {
         final res = await _client
-            .from(_menusTable)
+            .from(SupabaseConstants.menusTable)
             .update(result.toJson())
             .eq('id', menu.id!)
             .select();
@@ -163,7 +169,9 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Hapus menu?'),
-        content: Text('"${menu.name}" akan dihapus permanen.'),
+        content: Text(
+          '"${TextFormatter.titleCase(menu.name)}" akan dihapus permanen.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -171,7 +179,7 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Hapus', style: TextStyle(color: _dangerText)),
+            child: const Text('Hapus', style: TextStyle(color: _bad)),
           ),
         ],
       ),
@@ -181,7 +189,7 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
     setState(() => _isLoading = true);
     try {
       final res = await _client
-          .from(_menusTable)
+          .from(SupabaseConstants.menusTable)
           .delete()
           .eq('id', menu.id!)
           .select();
@@ -208,23 +216,33 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
   }
 
   // ---------------------------------------------------------------- helper
+  /// Kategori dinormalisasi: huruf kecil + tanpa spasi tepi,
+  /// sehingga "Makanan", "MAKANAN", dan "makanan" dihitung sama.
+  String _catKey(MenuModel m) => m.category.trim().toLowerCase();
 
-  // Format Rupiah lokal: 15000 -> "Rp 15.000"
-  String _rupiah(int amount) {
-    final digits = amount.abs().toString();
-    final buf = StringBuffer();
-    for (var i = 0; i < digits.length; i++) {
-      if (i > 0 && (digits.length - i) % 3 == 0) buf.write('.');
-      buf.write(digits[i]);
-    }
-    return '${amount < 0 ? '-' : ''}Rp ${buf.toString()}';
+  int _countFor(String key) => key == 'semua'
+      ? _menus.length
+      : _menus.where((m) => _catKey(m) == key).length;
+
+  bool get _hasFilter =>
+      _query.trim().isNotEmpty ||
+      _selectedCategory != 'semua' ||
+      _sortBy != _sortOptions.first;
+
+  void _resetFilter() {
+    setState(() {
+      _query = '';
+      _searchController.clear();
+      _selectedCategory = 'semua';
+      _sortBy = _sortOptions.first;
+    });
   }
 
   List<MenuModel> get _filtered {
     final q = _query.trim().toLowerCase();
     final list = _menus.where((m) {
       final okCat =
-          _selectedCategory == 'Semua Menu' || m.category == _selectedCategory;
+          _selectedCategory == 'semua' || _catKey(m) == _selectedCategory;
       final okQ =
           q.isEmpty ||
           '${m.name} ${m.category} ${m.jenis}'.toLowerCase().contains(q);
@@ -238,7 +256,7 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
       } else if (_sortBy == 'Harga Terendah') {
         r = a.price.compareTo(b.price);
       } else {
-        r = b.margin.compareTo(a.margin);
+        r = a.name.toLowerCase().compareTo(b.name.toLowerCase());
       }
       if (r != 0) return r;
       return a.name.toLowerCase().compareTo(b.name.toLowerCase());
@@ -251,14 +269,10 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
   Widget build(BuildContext context) {
     final active = _menus.where((m) => m.isAvailable).length;
     final out = _menus.length - active;
-    final avg = _menus.isEmpty
-        ? 0.0
-        : _menus.map((m) => m.margin).reduce((a, b) => a + b) / _menus.length;
-
     final items = _filtered;
 
     return Scaffold(
-      backgroundColor: AppTheme.backgroundWhite,
+      backgroundColor: OwnerPalette.warmOffWhite,
       body: SafeArea(
         child: Stack(
           children: [
@@ -266,33 +280,20 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
               color: _maroon,
               onRefresh: _load,
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
                 children: [
-                  _title(),
-                  const SizedBox(height: 12),
-                  _metrics(active, out, avg),
-                  const SizedBox(height: 12),
-                  _ThemedButton(
-                    text: 'Tambah Menu',
-                    onPressed: widget.onAddMenu ?? () => _openForm(),
-                  ),
-                  const SizedBox(height: 12),
+                  _header(),
+                  const SizedBox(height: 14),
+                  _summary(_menus.length, active, out),
+                  const SizedBox(height: 14),
                   _searchBar(),
                   const SizedBox(height: 10),
                   _chips(),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   _sortRow(),
-                  const SizedBox(height: 12),
-                  if (!_isLoading && items.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 36),
-                      child: Center(
-                        child: Text(
-                          'Belum ada data menu.',
-                          style: TextStyle(color: AppTheme.textSecondary),
-                        ),
-                      ),
-                    ),
+                  const SizedBox(height: 8),
+                  if (!_isLoading && items.isEmpty) _emptyState(),
                   if (items.isNotEmpty) ...[
                     Padding(
                       padding: const EdgeInsets.only(bottom: 10),
@@ -307,8 +308,6 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
                     ),
                     for (final m in items) _menuCard(m),
                   ],
-                  const SizedBox(height: 4),
-                  _tipsCard(),
                 ],
               ),
             ),
@@ -320,118 +319,86 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
   }
 
   // ---------------------------------------------------------------- header
-  Widget _title() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Text(
-              'Katalog & Menu',
-              style: TextStyle(
-                fontSize: 21,
-                fontWeight: FontWeight.w900,
-                color: _maroon,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        // const Text(
-        //   'Kelola harga jual, ketersediaan kasir, dan kalkulasi HPP resep KONYOHA Cabang 01.',
-        //   style: TextStyle(
-        //     fontSize: 11.5,
-        //     color: AppTheme.textSecondary,
-        //     height: 1.35,
-        //   ),
-        // ),
-      ],
-    );
-  }
-
-  Widget _metrics(int active, int out, double avg) {
+  Widget _header() {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Expanded(
-          child: _metricCard(
-            Icons.check_circle_outline,
-            'AKTIF',
-            '$active',
-            'Siap Dipesan',
-            _mintText,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _metricCard(
-            Icons.error_outline,
-            'HABIS',
-            '$out',
-            out == 0 ? 'Semua Tersedia' : 'Tidak Tersedia',
-            _dangerText,
-          ),
-        ),
-        // const SizedBox(width: 8),
-        // Expanded(
-        //   // child: _metricCard(
-        //   //   Icons.trending_up,
-        //   //   'AVG MARGIN',
-        //   //   '${avg.toStringAsFixed(1)}%',
-        //   //   'Target > 50%',
-        //   //   _maroon,
-        //   // ),
-        // ),
-      ],
-    );
-  }
-
-  Widget _metricCard(
-    IconData icon,
-    String title,
-    String value,
-    String sub,
-    Color accent,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: _box(radius: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+        const Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, size: 12, color: accent),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w800,
-                    color: accent,
-                  ),
+              Text(
+                'Katalog & Menu',
+                style: TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w900,
+                  color: _maroon,
                 ),
+              ),
+              SizedBox(height: 2),
+              Text(
+                'Kelola harga dan ketersediaan menu',
+                style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
               ),
             ],
           ),
-          const SizedBox(height: 5),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w900,
-              color: accent,
+        ),
+        const SizedBox(width: 10),
+        ElevatedButton.icon(
+          onPressed: widget.onAddMenu ?? () => _openForm(),
+          icon: const Icon(Icons.add, size: 18),
+          label: const Text('Tambah'),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: _maroon,
+            foregroundColor: Colors.white,
+            elevation: 0,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            shape: const StadiumBorder(),
+            textStyle: const TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
             ),
           ),
-          const SizedBox(height: 2),
-          Text(
-            sub,
-            style: const TextStyle(fontSize: 10, color: AppTheme.textSecondary),
-          ),
-        ],
+        ),
+      ],
+    );
+  }
+
+  Widget _summary(int total, int active, int out) {
+    return OwnerCard(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: IntrinsicHeight(
+        child: Row(
+          children: [
+            Expanded(child: _summaryItem('Total Menu', '$total', _maroon)),
+            const VerticalDivider(width: 1, color: _border),
+            Expanded(child: _summaryItem('Tersedia', '$active', _ok)),
+            const VerticalDivider(width: 1, color: _border),
+            Expanded(child: _summaryItem('Habis', '$out', _bad)),
+          ],
+        ),
       ),
+    );
+  }
+
+  Widget _summaryItem(String label, String value, Color color) {
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w900,
+            color: color,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 10.5, color: AppTheme.textSecondary),
+        ),
+      ],
     );
   }
 
@@ -441,43 +408,50 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
       controller: _searchController,
       onChanged: (v) => setState(() => _query = v),
       decoration: InputDecoration(
-        hintText: 'Cari nama menu, kategori, atau jenis...',
+        hintText: 'Cari nama menu...',
         hintStyle: const TextStyle(fontSize: 12, color: Colors.black45),
         prefixIcon: const Icon(Icons.search, size: 19, color: Colors.black45),
-        suffixIcon: const Icon(Icons.tune, size: 18, color: Colors.black45),
+        suffixIcon: _query.isEmpty
+            ? null
+            : IconButton(
+                icon: const Icon(Icons.close, size: 18, color: Colors.black45),
+                onPressed: () {
+                  _searchController.clear();
+                  setState(() => _query = '');
+                },
+              ),
         filled: true,
         fillColor: Colors.white,
         contentPadding: const EdgeInsets.symmetric(vertical: 10),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: _border),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: _maroon),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: _maroon),
         ),
       ),
     );
   }
 
   Widget _chips() {
+    final keys = _categoryLabels.keys.toList();
     return SizedBox(
-      height: 34,
+      height: 36,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        itemCount: _categories.length,
+        itemCount: keys.length,
         separatorBuilder: (_, __) => const SizedBox(width: 8),
         itemBuilder: (_, i) {
-          final c = _categories[i];
-          final sel = _selectedCategory == c;
-          final count = c == 'Semua Menu'
-              ? _menus.length
-              : _menus.where((m) => m.category == c).length;
-          return InkWell(
-            borderRadius: BorderRadius.circular(20),
-            onTap: () => setState(() => _selectedCategory = c),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+          final key = keys[i];
+          final sel = _selectedCategory == key;
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => _selectedCategory = key),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
               decoration: BoxDecoration(
                 color: sel ? _maroon : Colors.white,
                 borderRadius: BorderRadius.circular(20),
@@ -486,9 +460,9 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
               child: Row(
                 children: [
                   Text(
-                    c,
+                    _categoryLabels[key]!,
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: 12,
                       fontWeight: FontWeight.w700,
                       color: sel ? Colors.white : AppTheme.textPrimary,
                     ),
@@ -496,21 +470,19 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
                   const SizedBox(width: 6),
                   Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 5.5,
+                      horizontal: 6,
                       vertical: 1,
                     ),
                     decoration: BoxDecoration(
-                      color: sel
-                          ? Colors.white.withOpacity(0.2)
-                          : const Color(0xFFF3F4F6),
+                      color: sel ? Colors.white.withOpacity(0.22) : _blush,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
-                      '$count',
+                      '${_countFor(key)}',
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 10.5,
                         fontWeight: FontWeight.w800,
-                        color: sel ? Colors.white : AppTheme.textSecondary,
+                        color: sel ? Colors.white : _maroon,
                       ),
                     ),
                   ),
@@ -524,363 +496,206 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
   }
 
   Widget _sortRow() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Row(
-          children: [
-            const Icon(Icons.sort, size: 15, color: AppTheme.textSecondary),
-            const SizedBox(width: 4),
-            const Text(
-              'Urutan: ',
-              style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
-            ),
-            DropdownButton<String>(
-              value: _sortBy,
-              isDense: true,
-              underline: const SizedBox.shrink(),
-              style: const TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w800,
-                color: AppTheme.textPrimary,
-              ),
-              items: const [
-                'Paling Menguntungkan',
-                'Harga Tertinggi',
-                'Harga Terendah',
-              ].map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
-              onChanged: (v) => setState(() => _sortBy = v ?? _sortBy),
-            ),
-          ],
-        ),
-        InkWell(
-          onTap: () => setState(() {
-            _query = '';
-            _searchController.clear();
-            _selectedCategory = 'Semua Menu';
-            _sortBy = 'Paling Menguntungkan';
-          }),
-          child: Row(
+    return SizedBox(
+      height: 36,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
             children: [
-              Text(
-                'Ubah Filter',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: _maroon,
-                ),
+              const Icon(Icons.sort, size: 15, color: AppTheme.textSecondary),
+              const SizedBox(width: 4),
+              const Text(
+                'Urutan: ',
+                style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
               ),
-              Icon(Icons.keyboard_arrow_down, size: 16, color: _maroon),
+              DropdownButton<String>(
+                value: _sortBy,
+                isDense: true,
+                underline: const SizedBox.shrink(),
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppTheme.textPrimary,
+                ),
+                items: _sortOptions
+                    .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                    .toList(),
+                onChanged: (v) => setState(() => _sortBy = v ?? _sortBy),
+              ),
             ],
           ),
-        ),
-      ],
+          if (_hasFilter)
+            TextButton(
+              onPressed: _resetFilter,
+              style: TextButton.styleFrom(
+                foregroundColor: _maroon,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                textStyle: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              child: const Text('Reset Filter'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _emptyState() {
+    final noMenuAtAll = _menus.isEmpty;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 32),
+      child: Column(
+        children: [
+          const OwnerIconBox(Icons.restaurant_menu, size: 52),
+          const SizedBox(height: 12),
+          Text(
+            noMenuAtAll ? 'Belum ada menu' : 'Menu tidak ditemukan',
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: AppTheme.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            noMenuAtAll
+                ? 'Tekan "Tambah" untuk membuat menu pertama.'
+                : 'Coba ubah kata kunci atau kategori.',
+            style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+          ),
+        ],
+      ),
     );
   }
 
   // ---------------------------------------------------------------- card
   Widget _menuCard(MenuModel m) {
     final available = m.isAvailable;
-    final name = m.name;
-    final category = m.category.isEmpty ? 'Umum' : m.category;
-    final sku = m.jenis.toUpperCase();
-    final badge = ''; // tabel tidak punya kolom badge
-    final note = ''; // tabel tidak punya kolom stock_note
-    final image = m.imageUrl ?? '';
-    final price = m.price;
-    final hpp = m.effectiveHpp;
-    final profit = m.profit;
-    final margin = m.margin;
+    final key = _catKey(m);
+    final jenis = m.jenis.trim();
+    final caption =
+        '${key.isEmpty ? 'UMUM' : key.toUpperCase()}'
+        '${jenis.isEmpty ? '' : ' • ${jenis.toUpperCase()}'}';
 
-    final badgeText = !available ? 'HABIS' : badge;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
-      decoration: _box(radius: 16),
-      child: Column(
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Stack(
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: image.isNotEmpty
-                        ? Image.network(
-                            image,
-                            width: 68,
-                            height: 68,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => _thumb(),
-                          )
-                        : _thumb(),
-                  ),
-                  if (badgeText.isNotEmpty)
-                    Positioned(
-                      top: 4,
-                      left: 4,
-                      child: _pill(
-                        badgeText,
-                        available
-                            ? Colors.black.withOpacity(0.75)
-                            : _dangerText,
-                        Colors.white,
-                        size: 8.5,
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      sku.isEmpty
-                          ? category.toUpperCase()
-                          : '${category.toUpperCase()} • $sku',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.black45,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      name,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: AppTheme.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Row(
-                      children: [
-                        _pill(
-                          available ? '• Kasir Aktif' : '• Bahan Habis',
-                          available ? _mintSoft : _dangerSoft,
-                          available ? _mintText : _dangerText,
-                          size: 9.5,
-                        ),
-                        if (note.isNotEmpty) ...[
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              note,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 10,
-                                color: AppTheme.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              Transform.scale(
-                scale: 0.85,
-                child: Switch(
-                  value: available,
-                  activeColor: Colors.white,
-                  activeTrackColor: _maroon,
-                  onChanged: (v) => _setAvailable(m, v),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF8F9FA),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                _stat(
-                  'Harga Jual Kasir',
-                  _rupiah(price),
-                  big: true,
-                  color: _maroon,
-                ),
-                _stat('Modal HPP / Porsi', _rupiah(hpp)),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    _pill(
-                      '+${margin.toStringAsFixed(1)}%',
-                      _mintSoft,
-                      _mintText,
-                      size: 10,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Laba ${_rupiah(profit)}',
-                      style: const TextStyle(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w600,
-                        color: _mintText,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _ThemedButton(
-                  text: 'Edit Menu & Harga',
-                  onPressed: widget.onEditMenu != null
-                      ? () => widget.onEditMenu!(m)
-                      : () => _openForm(menu: m),
-                ),
-              ),
-              // const SizedBox(width: 8),
-              // Expanded(
-              //   child: available
-              //       ? _ThemedButton(
-              //           text: 'Resep & HPP',
-              //           onPressed: widget.onOpenRecipe == null
-              //               ? null
-              //               : () => widget.onOpenRecipe!(m),
-              //         )
-              //       : _ThemedButton(
-              //           text: 'Restock',
-              //           onPressed: () => _setAvailable(m, true),
-              //         ),
-              // ),
-              const SizedBox(width: 4),
-              IconButton(
-                tooltip: 'Hapus menu',
-                onPressed: () => _deleteMenu(m),
-                icon: const Icon(Icons.delete_outline, color: _dangerText),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _stat(String label, String value, {bool big = false, Color? color}) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(fontSize: 9.5, color: AppTheme.textSecondary),
-        ),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: big ? 14.5 : 13,
-            fontWeight: big ? FontWeight.w900 : FontWeight.w800,
-            color: color ?? AppTheme.textPrimary,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _tipsCard() {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: _maroon.withOpacity(0.06),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _border),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.lightbulb_outline, color: _maroon, size: 18),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: OwnerCard(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          children: [
+            Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Tips Margin Resto KONYOHA',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w800,
-                    color: _maroon,
+                MenuThumb(
+                  imageUrl: m.imageUrl,
+                  category: key,
+                  size: 72,
+                  dimmed: !available,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        caption,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.4,
+                          color: Colors.black45,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        TextFormatter.titleCase(m.name),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        CurrencyFormatter.formatRupiah(m.price),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: _maroon,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      OwnerPill(
+                        available ? '• Tersedia' : '• Habis',
+                        background: available
+                            ? OwnerPalette.successSoft
+                            : OwnerPalette.dangerSoft,
+                        foreground: available ? _ok : _bad,
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Kategori Minuman biasanya memberi kontribusi margin tertinggi. Gunakan switch di tiap kartu untuk memperbarui status ketersediaan di kasir saat bahan baku menipis.',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: AppTheme.textSecondary,
-                    height: 1.4,
+                Transform.scale(
+                  scale: 0.85,
+                  child: Switch(
+                    value: available,
+                    activeColor: Colors.white,
+                    activeTrackColor: _maroon,
+                    onChanged: (v) => _setAvailable(m, v),
                   ),
                 ),
               ],
             ),
-          ),
-        ],
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: _ThemedButton(
+                    text: 'Edit Menu & Harga',
+                    tonal: true,
+                    onPressed: widget.onEditMenu != null
+                        ? () => widget.onEditMenu!(m)
+                        : () => _openForm(menu: m),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                IconButton(
+                  tooltip: 'Hapus menu',
+                  onPressed: () => _deleteMenu(m),
+                  icon: const Icon(Icons.delete_outline, color: _bad),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
-
-  // ---------------------------------------------------------------- small UI
-  BoxDecoration _box({required double radius}) => BoxDecoration(
-    color: Colors.white,
-    borderRadius: BorderRadius.circular(radius),
-    border: Border.all(color: _border),
-  );
-
-  Widget _pill(String text, Color bg, Color fg, {double size = 10}) =>
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Text(
-          text,
-          style: TextStyle(
-            fontSize: size,
-            fontWeight: FontWeight.w800,
-            color: fg,
-          ),
-        ),
-      );
-
-  Widget _thumb() => Container(
-    width: 68,
-    height: 68,
-    color: _maroon.withOpacity(0.08),
-    child: Icon(Icons.restaurant, color: _maroon),
-  );
 }
 
 /// Form tambah / edit menu (bottom sheet).
 class _MenuFormSheet extends StatefulWidget {
   final MenuModel? menu;
-  final List<String> categories;
 
-  const _MenuFormSheet({this.menu, required this.categories});
+  const _MenuFormSheet({this.menu});
 
   @override
   State<_MenuFormSheet> createState() => _MenuFormSheetState();
 }
 
 class _MenuFormSheetState extends State<_MenuFormSheet> {
+  static const _categories = <String, String>{
+    'makanan': 'Makanan',
+    'minuman': 'Minuman',
+  };
+
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _name;
   late final TextEditingController _jenis;
@@ -899,10 +714,8 @@ class _MenuFormSheetState extends State<_MenuFormSheet> {
     _jenis = TextEditingController(text: m?.jenis ?? '');
     _price = TextEditingController(text: m == null ? '' : '${m.price}');
     _image = TextEditingController(text: m?.imageUrl ?? '');
-    final cat = m?.category;
-    _category = widget.categories.contains(cat)
-        ? cat!
-        : widget.categories.first;
+    final cat = (m?.category ?? '').trim().toLowerCase();
+    _category = _categories.containsKey(cat) ? cat : 'makanan';
     _available = m?.isAvailable ?? true;
   }
 
@@ -936,7 +749,7 @@ class _MenuFormSheetState extends State<_MenuFormSheet> {
     return Padding(
       padding: EdgeInsets.fromLTRB(
         16,
-        16,
+        10,
         16,
         MediaQuery.of(context).viewInsets.bottom + 16,
       ),
@@ -947,17 +760,29 @@ class _MenuFormSheetState extends State<_MenuFormSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE5E7EB),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
               Text(
                 _isEdit ? 'Edit Menu & Harga' : 'Tambah Menu Baru',
                 style: const TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
-                  color: AppTheme.primaryMaroon,
+                  color: OwnerPalette.deepMaroon,
                 ),
               ),
               const SizedBox(height: 14),
               TextFormField(
                 controller: _name,
+                textCapitalization: TextCapitalization.words,
                 decoration: const InputDecoration(labelText: 'Nama menu'),
                 validator: (v) =>
                     (v == null || v.trim().isEmpty) ? 'Nama wajib diisi' : null,
@@ -966,16 +791,20 @@ class _MenuFormSheetState extends State<_MenuFormSheet> {
               DropdownButtonFormField<String>(
                 value: _category,
                 decoration: const InputDecoration(labelText: 'Kategori'),
-                items: widget.categories
-                    .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                items: _categories.entries
+                    .map(
+                      (e) =>
+                          DropdownMenuItem(value: e.key, child: Text(e.value)),
+                    )
                     .toList(),
                 onChanged: (v) => setState(() => _category = v ?? _category),
               ),
               const SizedBox(height: 12),
               TextFormField(
                 controller: _jenis,
+                textCapitalization: TextCapitalization.words,
                 decoration: const InputDecoration(
-                  labelText: 'Jenis (mis. Hot / Ice / Nasi)',
+                  labelText: 'Jenis (opsional, mis. Makanan Berat)',
                 ),
               ),
               const SizedBox(height: 12),
@@ -1003,7 +832,7 @@ class _MenuFormSheetState extends State<_MenuFormSheet> {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Tersedia di kasir'),
                 value: _available,
-                activeColor: AppTheme.primaryMaroon,
+                activeColor: OwnerPalette.deepMaroon,
                 onChanged: (v) => setState(() => _available = v),
               ),
               const SizedBox(height: 8),
@@ -1019,26 +848,33 @@ class _MenuFormSheetState extends State<_MenuFormSheet> {
   }
 }
 
-/// Tombol dengan warna dari theme (AppTheme.primaryMaroon),
-/// sama dengan warna chip kategori yang terpilih.
+/// Tombol bertema Owner. `tonal`: latar Soft Blush, teks Deep Maroon.
 class _ThemedButton extends StatelessWidget {
   final String text;
   final VoidCallback? onPressed;
+  final bool tonal;
 
-  const _ThemedButton({required this.text, this.onPressed});
+  const _ThemedButton({
+    required this.text,
+    this.onPressed,
+    this.tonal = false,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final bg = tonal ? OwnerPalette.softBlush : OwnerPalette.deepMaroon;
+    final fg = tonal ? OwnerPalette.deepMaroon : Colors.white;
+
     return SizedBox(
       width: double.infinity,
       height: 44,
       child: ElevatedButton(
         onPressed: onPressed,
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppTheme.primaryMaroon,
-          foregroundColor: Colors.white,
-          disabledBackgroundColor: AppTheme.primaryMaroon.withOpacity(0.4),
-          disabledForegroundColor: Colors.white70,
+          backgroundColor: bg,
+          foregroundColor: fg,
+          disabledBackgroundColor: bg.withOpacity(0.4),
+          disabledForegroundColor: fg.withOpacity(0.7),
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           shape: RoundedRectangleBorder(
