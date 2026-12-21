@@ -2,15 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../../app.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/widgets/custom_button.dart';
 import '../../../../shared/widgets/loading_widget.dart';
-import '../../../order/presentation/screens/kasir_dashboard_screen.dart';
-import '../../../order/presentation/screens/owner_dashboard_screen.dart';
-import '../../data/auth_repository.dart';
 import '../providers/auth_provider.dart';
 import 'forgot_password_screen.dart';
-import '../../../order/presentation/screens/owner_shell.dart';
 
 // Penentu halaman: cek sesi -> form login -> dashboard sesuai role
 class AuthGate extends ConsumerWidget {
@@ -28,19 +25,18 @@ class AuthGate extends ConsumerWidget {
     }
 
     // Belum login -> tampilkan form login
-    final staff = auth.valueOrNull;
-    if (staff == null) return const LoginScreen();
+    if (auth.valueOrNull == null) return const LoginScreen();
 
-    // Sudah login -> arahkan sesuai role
-    return switch (staff.role) {
-      StaffRole.kasir => const KasirDashboardScreen(),
-      StaffRole.pemilik => OwnerShell(ownerName: staff.name),
-    };
+    // Sudah login -> dashboard sesuai role diatur di AppHome
+    return const AppHome();
   }
 }
 
 class LoginScreen extends ConsumerStatefulWidget {
-  const LoginScreen({super.key});
+  /// true bila ditumpuk setelah logout: tutup sendiri saat login sukses
+  final bool closeOnSuccess;
+
+  const LoginScreen({super.key, this.closeOnSuccess = false});
 
   @override
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
@@ -85,8 +81,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Widget build(BuildContext context) {
     final isLoading = ref.watch(authProvider).isLoading;
 
-    // Tampilkan pesan kalau login gagal
     ref.listen(authProvider, (previous, next) {
+      // Login berhasil: tutup layar login yang menumpuk
+      if (widget.closeOnSuccess &&
+          !next.isLoading &&
+          next.valueOrNull != null) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        return;
+      }
+
+      // Tampilkan pesan kalau login gagal
       if (next.hasError && !next.isLoading) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(

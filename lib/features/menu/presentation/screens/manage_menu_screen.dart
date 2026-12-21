@@ -274,6 +274,7 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
     return Scaffold(
       backgroundColor: OwnerPalette.warmOffWhite,
       body: SafeArea(
+        bottom: false,
         child: Stack(
           children: [
             RefreshIndicator(
@@ -281,7 +282,12 @@ class _ManageMenuScreenState extends State<ManageMenuScreen> {
               onRefresh: _load,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  6,
+                  16,
+                  MediaQuery.paddingOf(context).bottom + 24,
+                ),
                 children: [
                   _header(),
                   const SizedBox(height: 14),
@@ -854,11 +860,7 @@ class _ThemedButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final bool tonal;
 
-  const _ThemedButton({
-    required this.text,
-    this.onPressed,
-    this.tonal = false,
-  });
+  const _ThemedButton({required this.text, this.onPressed, this.tonal = false});
 
   @override
   Widget build(BuildContext context) {

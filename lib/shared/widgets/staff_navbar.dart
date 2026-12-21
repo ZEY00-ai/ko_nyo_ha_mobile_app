@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'package:ko_nyo_ha_mobile_app/core/theme/app_theme.dart';
-import 'package:ko_nyo_ha_mobile_app/core/theme/owner_palette.dart';
 
 class StaffNavItem {
   final IconData icon;
@@ -15,9 +14,8 @@ class StaffNavItem {
   });
 }
 
-/// Navbar kapsul melayang: radius 30, margin 16 kiri-kanan-bawah,
-/// bayangan lembut. Tab aktif: latar Soft Blush, ikon & teks tebal Deep Maroon.
-/// Pasang sebagai `Scaffold.bottomNavigationBar`.
+/// Floating Pill Navbar: kapsul putih melayang, tinggi 64, radius 32.
+/// Pasang sebagai `Scaffold.bottomNavigationBar` dengan `extendBody: true`.
 class StaffNavbar extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
@@ -35,32 +33,41 @@ class StaffNavbar extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        child: Container(
-          height: 64,
-          padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(30),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.10),
-                blurRadius: 20,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              for (var i = 0; i < items.length; i++)
-                Expanded(
-                  child: _NavPill(
-                    item: items[i],
-                    selected: i == currentIndex,
-                    onTap: () => onTap(i),
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        // heightFactor: 1 agar navbar tidak memenuhi tinggi layar
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            // Di tablet / Chrome kapsul tidak melebar penuh
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Container(
+              height: 64,
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: AppTheme.pureWhite,
+                borderRadius: BorderRadius.circular(32),
+                border: Border.all(color: AppTheme.pillBorderRose),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x1F7A1323),
+                    blurRadius: 20,
+                    offset: Offset(0, 8),
                   ),
-                ),
-            ],
+                ],
+              ),
+              child: Row(
+                children: [
+                  for (var i = 0; i < items.length; i++)
+                    Expanded(
+                      child: _NavPill(
+                        item: items[i],
+                        selected: i == currentIndex,
+                        onTap: () => onTap(i),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -81,7 +88,7 @@ class _NavPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? OwnerPalette.deepMaroon : AppTheme.textSecondary;
+    final color = selected ? AppTheme.cartBarMaroon : const Color(0xFF757575);
 
     return Semantics(
       button: true,
@@ -95,7 +102,7 @@ class _NavPill extends StatelessWidget {
           curve: Curves.easeOut,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: selected ? OwnerPalette.softBlush : Colors.transparent,
+            color: selected ? AppTheme.cartBarRose : Colors.transparent,
             borderRadius: BorderRadius.circular(24),
           ),
           child: Row(

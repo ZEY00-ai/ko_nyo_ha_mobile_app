@@ -33,6 +33,8 @@ class MenuItemData {
   final int? originalPrice;
   final String description;
   final String imageUrl;
+  // rating & reviewCount tidak ditampilkan di kartu. Dipertahankan agar
+  // kode lain yang masih mengisinya tidak error.
   final double rating;
   final int reviewCount;
   final String? badge; // 'Terlaris', 'Level 1-5', 'Signature', dsb.
@@ -99,9 +101,17 @@ class MenuCard extends StatelessWidget {
     this.onDecrement,
   });
 
+  static const double _imageSize = 95;
+
+  /// Subteks seragam sesuai kategori
+  String get _subtitle => item.isDrink
+      ? 'Bisa pilih Hot / Ice & takaran gula'
+      : 'Menu spesial racikan Konyoha Cafe.';
+
   @override
   Widget build(BuildContext context) {
     final available = item.isAvailable;
+    final inCart = quantity > 0 && available;
 
     return Opacity(
       opacity: available ? 1.0 : 0.65,
@@ -111,10 +121,10 @@ class MenuCard extends StatelessWidget {
           color: AppTheme.pureWhite,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: quantity > 0 && available
-                ? AppTheme.primaryMaroon.withValues(alpha: 0.45)
+            color: inCart
+                ? AppTheme.cartBarMaroon.withValues(alpha: 0.45)
                 : AppTheme.borderGrey.withValues(alpha: 0.6),
-            width: quantity > 0 && available ? 1.2 : 1,
+            width: inCart ? 1.2 : 1,
           ),
           boxShadow: const [
             BoxShadow(
@@ -134,115 +144,24 @@ class MenuCard extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // 1. Gambar Menu + Badge (Terlaris / Signature / Habis)
                   _buildImageSection(),
-
                   const SizedBox(width: 12),
-
-                  // 2. Konten Informasi & Harga Menu
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Rating & Ulasan
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.star_rounded,
-                              color: Color(0xFFFFB300),
-                              size: 16,
-                            ),
-                            const SizedBox(width: 3),
-                            Text(
-                              item.rating.toStringAsFixed(1),
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: AppTheme.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              '(${item.reviewCount}+ ulasan)',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppTheme.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-
-                        // Nama Menu (Title Case)
-                        Text(
-                          item.displayName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                            color: AppTheme.textPrimary,
-                            letterSpacing: 0.1,
+                    // Tinggi minimal sama dengan foto, sehingga baris harga
+                    // selalu berada di bagian bawah kartu
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: _imageSize),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          _buildInfoSection(),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: _buildPriceRow(),
                           ),
-                        ),
-                        const SizedBox(height: 4),
-
-                        // Deskripsi Singkat
-                        Text(
-                          item.description.isNotEmpty
-                              ? item.description
-                              : 'Menu spesial racikan KoNyoHa Cafe.',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppTheme.textSecondary,
-                            height: 1.3,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-
-                        // Baris Harga & Tombol Aksi (Tambah / Counter)
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            // Harga Menu
-                            Flexible(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    CurrencyFormatter.formatRupiah(item.price),
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.bold,
-                                      color: AppTheme.primaryMaroon,
-                                    ),
-                                  ),
-                                  if (item.originalPrice != null &&
-                                      item.originalPrice! > item.price)
-                                    Text(
-                                      CurrencyFormatter.formatRupiah(
-                                        item.originalPrice,
-                                      ),
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: AppTheme.textSecondary,
-                                        decoration: TextDecoration.lineThrough,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-
-                            const SizedBox(width: 8),
-
-                            // Tombol Tambah / Counter Jumlah / Habis
-                            _buildActionButton(),
-                          ],
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -251,6 +170,81 @@ class MenuCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  /// Nama menu + subteks singkat
+  Widget _buildInfoSection() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          item.displayName,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: AppTheme.textPrimary, // #1E1E1E
+            height: 1.25,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          _subtitle,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 12,
+            color: AppTheme.textSecondary,
+            height: 1.3,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Harga di kiri, tombol aksi di kanan
+  Widget _buildPriceRow() {
+    final hasDiscount =
+        item.originalPrice != null && item.originalPrice! > item.price;
+
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Mengecil otomatis di layar sempit agar tidak terpotong
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  CurrencyFormatter.formatRupiah(item.price),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.cartBarMaroon,
+                  ),
+                ),
+              ),
+              if (hasDiscount)
+                Text(
+                  CurrencyFormatter.formatRupiah(item.originalPrice),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppTheme.textSecondary,
+                    decoration: TextDecoration.lineThrough,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        _buildActionButton(),
+      ],
     );
   }
 
@@ -264,8 +258,8 @@ class MenuCard extends StatelessWidget {
         ClipRRect(
           borderRadius: BorderRadius.circular(14),
           child: SizedBox(
-            width: 95,
-            height: 95,
+            width: _imageSize,
+            height: _imageSize,
             child: !hasImage
                 ? _buildFallbackThumbnail()
                 : Image.network(
@@ -283,7 +277,7 @@ class MenuCard extends StatelessWidget {
                             height: 20,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: AppTheme.primaryMaroon,
+                              color: AppTheme.cartBarMaroon,
                             ),
                           ),
                         ),
@@ -293,7 +287,7 @@ class MenuCard extends StatelessWidget {
           ),
         ),
 
-        // Badge di atas gambar (Terlaris / Level 1-5 / Signature / Habis)
+        // Badge di atas gambar
         if (badgeText != null && badgeText.isNotEmpty)
           Positioned(
             top: 6,
@@ -304,7 +298,7 @@ class MenuCard extends StatelessWidget {
                 color: !item.isAvailable
                     ? const Color(0xFF424242)
                     : badgeText == 'Terlaris'
-                    ? AppTheme.primaryMaroon
+                    ? AppTheme.cartBarMaroon
                     : (badgeText == 'Signature'
                           ? AppTheme.primaryDarkMaroon
                           : const Color(0xFF8B4513)),
@@ -332,18 +326,7 @@ class MenuCard extends StatelessWidget {
     );
   }
 
-  /// Ikon placeholder sesuai kategori menu
-  IconData get _placeholderIcon {
-    final detail = item.categoryDetail.toLowerCase();
-    if (detail.contains('kopi')) return Icons.local_cafe_rounded;
-    if (detail.contains('segar') || item.isDrink) {
-      return Icons.local_drink_rounded;
-    }
-    if (detail.contains('camilan')) return Icons.fastfood_rounded;
-    return Icons.lunch_dining_rounded;
-  }
-
-  /// Placeholder saat foto kosong / gagal dimuat: gradien hangat + ikon kategori
+  /// Placeholder saat foto kosong / gagal dimuat
   Widget _buildFallbackThumbnail() {
     return Container(
       decoration: const BoxDecoration(
@@ -369,7 +352,9 @@ class MenuCard extends StatelessWidget {
             ],
           ),
           child: Icon(
-            _placeholderIcon,
+            item.isDrink
+                ? Icons.local_cafe_rounded
+                : Icons.restaurant_rounded,
             color: AppTheme.cartBarMaroon,
             size: 28,
           ),
@@ -424,7 +409,7 @@ class MenuCard extends StatelessWidget {
                 child: const Icon(
                   Icons.remove,
                   size: 14,
-                  color: AppTheme.primaryMaroon,
+                  color: AppTheme.cartBarMaroon,
                 ),
               ),
             ),
@@ -450,7 +435,7 @@ class MenuCard extends StatelessWidget {
                 width: 26,
                 height: 26,
                 decoration: const BoxDecoration(
-                  color: AppTheme.primaryMaroon,
+                  color: AppTheme.cartBarMaroon,
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(Icons.add, size: 14, color: Colors.white),
@@ -461,30 +446,30 @@ class MenuCard extends StatelessWidget {
       );
     }
 
-    // Tampilan tombol "+ Tambah" awal
-    return InkWell(
-      onTap: onAdd ?? onTap,
+    // Tombol kapsul "+ Tambah"
+    return Material(
+      color: AppTheme.cartBarRose,
       borderRadius: BorderRadius.circular(20),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF1E9E9),
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.add_rounded, size: 16, color: AppTheme.primaryMaroon),
-            SizedBox(width: 3),
-            Text(
-              'Tambah',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: AppTheme.primaryMaroon,
+      child: InkWell(
+        onTap: onAdd ?? onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.add_rounded, size: 16, color: AppTheme.cartBarMaroon),
+              SizedBox(width: 3),
+              Text(
+                'Tambah',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.cartBarMaroon,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

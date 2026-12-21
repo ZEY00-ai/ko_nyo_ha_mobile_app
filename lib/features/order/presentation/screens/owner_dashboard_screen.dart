@@ -351,6 +351,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     return Scaffold(
       backgroundColor: OwnerPalette.warmOffWhite,
       body: SafeArea(
+        bottom: false,
         child: Stack(
           children: [
             RefreshIndicator(
@@ -358,7 +359,12 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
               onRefresh: _load,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  6,
+                  16,
+                  MediaQuery.paddingOf(context).bottom + 24,
+                ),
                 children: [
                   _banner(),
                   const SizedBox(height: 14),
@@ -419,7 +425,10 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.white.withOpacity(0.18),
                   borderRadius: BorderRadius.circular(20),

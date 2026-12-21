@@ -101,6 +101,10 @@ class AuthRepository {
     } catch (_) {
       await _client.auth.signOut(scope: SignOutScope.local);
     }
+
+    // Bersihkan pilihan "Ingat Saya"
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('remember_me');
   }
 
   Future<StaffUser> _getProfile(String userId) async {
