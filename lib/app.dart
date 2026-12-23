@@ -6,8 +6,8 @@ import 'features/auth/data/auth_repository.dart';
 import 'features/auth/presentation/providers/auth_provider.dart';
 import 'features/menu/presentation/screens/menu_pengunjung_screen.dart';
 import 'features/order/presentation/screens/kasir_dashboard_screen.dart';
-// Sesuaikan dengan lokasi file yang berisi class OwnerMainScreen
 import 'features/owner/presentation/screens/owner_main_screen.dart';
+import 'features/splash/presentation/screens/splash_screen.dart';
 import 'shared/widgets/loading_widget.dart';
 
 class KonoYohaApp extends StatelessWidget {
@@ -20,7 +20,7 @@ class KonoYohaApp extends StatelessWidget {
         title: 'KoNyoHa',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
-        home: const AppHome(),
+        home: const SplashScreen(next: AppHome()),
       ),
     );
   }

@@ -32,82 +32,11 @@ class _MenuPengunjungScreenState extends ConsumerState<MenuPengunjungScreen> {
   String _searchKeyword = '';
   String _selectedCategory = 'Semua';
   bool _onlyAvailable = false;
-  bool _isInitialLoading = false;
+  bool _isInitialLoading = true;
+  String? _loadError;
 
-  // Daftar Menu Konyoha default (fallback apabila tabel Supabase masih kosong / offline)
-  final List<MenuItemData> _allMenuItems = [
-    const MenuItemData(
-      id: 'm1',
-      name: 'Nasi Bakar Cumi Pedas',
-      category: 'makanan',
-      categoryDetail: 'Makanan Berat',
-      price: 28000,
-      originalPrice: 32000,
-      description: 'Nasi pulen gurih rempah, cumi cabe ijo pedas nampol, berbalut daun pisang bakar.',
-      imageUrl: 'https://images.unsplash.com/photo-1604908177453-7462950a6a3b?w=500&auto=format&fit=crop&q=60',
-      rating: 4.9,
-      reviewCount: 140,
-      badge: 'Terlaris',
-    ),
-    const MenuItemData(
-      id: 'm2',
-      name: 'Ayam Geprek Sambal Korek',
-      category: 'makanan',
-      categoryDetail: 'Makanan Berat',
-      price: 25000,
-      description: 'Ayam krispi renyah diulek dengan cabai rawit segar bawang putih khas KoNyoHa.',
-      imageUrl: 'https://images.unsplash.com/photo-1626082927389-6cd097cdc6ec?w=500&auto=format&fit=crop&q=60',
-      rating: 4.9,
-      reviewCount: 98,
-      badge: 'Level 1-5',
-    ),
-    const MenuItemData(
-      id: 'm3',
-      name: 'Tahu Bakso Goreng (Isi 4)',
-      category: 'makanan',
-      categoryDetail: 'Camilan',
-      price: 16000,
-      description: 'Tahu cokelat isi daging sapi tebal gurih, digoreng krispi dengan cocolan sambal kecap pedas.',
-      imageUrl: 'https://images.unsplash.com/photo-1541529086526-db283c563270?w=500&auto=format&fit=crop&q=60',
-      rating: 4.7,
-      reviewCount: 64,
-    ),
-    const MenuItemData(
-      id: 'm4',
-      name: 'Es Kopi Susu KONYOHA',
-      category: 'minuman',
-      categoryDetail: 'Minuman Kopi',
-      price: 18000,
-      originalPrice: 22000,
-      description: 'Racikan espresso robusta-arabika creamy dengan gula aren murni organik khas kedai.',
-      imageUrl: 'https://images.unsplash.com/photo-1517701550927-30cf4ba1dba5?w=500&auto=format&fit=crop&q=60',
-      rating: 4.9,
-      reviewCount: 210,
-      badge: 'Signature',
-    ),
-    const MenuItemData(
-      id: 'm5',
-      name: 'Es Cincau Pandan Wangi',
-      category: 'minuman',
-      categoryDetail: 'Minuman Segar',
-      price: 14000,
-      description: 'Cincau lembut segar dengan sirup pandan wangi alami dan santan kelapa gurih.',
-      imageUrl: 'https://images.unsplash.com/photo-1556881286-fc6915169721?w=500&auto=format&fit=crop&q=60',
-      rating: 4.8,
-      reviewCount: 52,
-    ),
-    const MenuItemData(
-      id: 'm6',
-      name: 'Roti Bakar Kaya Butter',
-      category: 'makanan',
-      categoryDetail: 'Camilan',
-      price: 16000,
-      description: 'Roti tebal panggang renyah berpadu selai srikaya wangi dan lelehan salted butter melimpah.',
-      imageUrl: 'https://images.unsplash.com/photo-1584776296944-ab6fb57b0bdd?w=500&auto=format&fit=crop&q=60',
-      rating: 4.7,
-      reviewCount: 45,
-    ),
-  ];
+  // Diisi hanya dari tabel 'menus' di Supabase
+  final List<MenuItemData> _allMenuItems = [];
 
   @override
   void initState() {
@@ -124,7 +53,10 @@ class _MenuPengunjungScreenState extends ConsumerState<MenuPengunjungScreen> {
   /// Sinkronisasi menu langsung dari database Supabase (tabel 'menus')
   Future<void> _loadMenusFromSupabase() async {
     if (mounted) {
-      setState(() => _isInitialLoading = true);
+      setState(() {
+        _isInitialLoading = true;
+        _loadError = null;
+      });
     }
 
     try {
@@ -133,61 +65,62 @@ class _MenuPengunjungScreenState extends ConsumerState<MenuPengunjungScreen> {
           .select()
           .order('name', ascending: true);
 
-      if (response.isNotEmpty) {
-        final List<MenuItemData> supabaseList = [];
-        for (final row in response) {
-          final rawCategory = (row['category'] ?? '').toString().trim();
-          final rawJenis = (row['jenis'] ?? '').toString().trim();
-          final rawDetail = (row['category_detail'] ?? '').toString().trim();
+      final List<MenuItemData> supabaseList = [];
+      for (final row in response) {
+        final rawCategory = (row['category'] ?? '').toString().trim();
+        final rawJenis = (row['jenis'] ?? '').toString().trim();
+        final rawDetail = (row['category_detail'] ?? '').toString().trim();
 
-          final combined =
-              '${rawCategory.toLowerCase()} ${rawJenis.toLowerCase()} ${rawDetail.toLowerCase()}';
-          final isDrink =
-              combined.contains('minuman') || combined.contains('kopi');
+        final combined =
+            '${rawCategory.toLowerCase()} ${rawJenis.toLowerCase()} ${rawDetail.toLowerCase()}';
+        final isDrink =
+            combined.contains('minuman') || combined.contains('kopi');
 
-          final detail = rawDetail.isNotEmpty
-              ? rawDetail
-              : (rawJenis.isNotEmpty
-                    ? rawJenis
-                    : (rawCategory.isNotEmpty &&
-                              rawCategory.toLowerCase() != 'makanan' &&
-                              rawCategory.toLowerCase() != 'minuman'
-                          ? rawCategory
-                          : (isDrink ? 'Minuman Kopi' : 'Makanan Berat')));
+        final detail = rawDetail.isNotEmpty
+            ? rawDetail
+            : (rawJenis.isNotEmpty
+                  ? rawJenis
+                  : (rawCategory.isNotEmpty &&
+                            rawCategory.toLowerCase() != 'makanan' &&
+                            rawCategory.toLowerCase() != 'minuman'
+                        ? rawCategory
+                        : (isDrink ? 'Minuman Kopi' : 'Makanan Berat')));
 
-          final isAvailVal = row['is_available'];
-          final isAvailable = isAvailVal == null
-              ? true
-              : (isAvailVal == true || isAvailVal == 1);
+        final isAvailVal = row['is_available'];
+        final isAvailable = isAvailVal == null
+            ? true
+            : (isAvailVal == true || isAvailVal == 1);
 
-          supabaseList.add(
-            MenuItemData(
-              id: row['id']?.toString() ?? '',
-              name: row['name']?.toString() ?? 'Menu KoNyoHa',
-              category: isDrink ? 'minuman' : 'makanan',
-              categoryDetail: detail,
-              price: (row['price'] as num?)?.toInt() ?? 0,
-              originalPrice: (row['original_price'] as num?)?.toInt(),
-              description: row['description']?.toString() ?? '',
-              imageUrl: row['image_url']?.toString() ?? '',
-              rating: (row['rating'] as num?)?.toDouble() ?? 4.8,
-              reviewCount: (row['review_count'] as num?)?.toInt() ?? 50,
-              badge: row['badge']?.toString(),
-              isAvailable: isAvailable,
-            ),
-          );
-        }
+        supabaseList.add(
+          MenuItemData(
+            id: row['id']?.toString() ?? '',
+            name: row['name']?.toString() ?? 'Menu KoNyoHa',
+            category: isDrink ? 'minuman' : 'makanan',
+            categoryDetail: detail,
+            price: (row['price'] as num?)?.toInt() ?? 0,
+            originalPrice: (row['original_price'] as num?)?.toInt(),
+            description: row['description']?.toString() ?? '',
+            imageUrl: row['image_url']?.toString() ?? '',
+            rating: (row['rating'] as num?)?.toDouble() ?? 4.8,
+            reviewCount: (row['review_count'] as num?)?.toInt() ?? 50,
+            badge: row['badge']?.toString(),
+            isAvailable: isAvailable,
+          ),
+        );
+      }
 
-        if (mounted && supabaseList.isNotEmpty) {
-          setState(() {
-            _allMenuItems
-              ..clear()
-              ..addAll(supabaseList);
-          });
-        }
+      if (mounted) {
+        setState(() {
+          _allMenuItems
+            ..clear()
+            ..addAll(supabaseList);
+        });
       }
     } catch (e) {
-      debugPrint('Info: Menggunakan data katalog default KoNyoHa: $e');
+      debugPrint('Gagal memuat menu: $e');
+      if (mounted) {
+        setState(() => _loadError = 'Gagal memuat menu. Periksa koneksi.');
+      }
     } finally {
       if (mounted) {
         setState(() => _isInitialLoading = false);
@@ -376,6 +309,8 @@ class _MenuPengunjungScreenState extends ConsumerState<MenuPengunjungScreen> {
                       color: AppTheme.primaryMaroon,
                       message: 'MEMUAT MENU',
                     )
+                  : _allMenuItems.isEmpty
+                  ? _buildNoMenuState()
                   : filteredList.isEmpty
                   ? _buildEmptyState()
                   : RefreshIndicator(
@@ -851,6 +786,30 @@ class _MenuPengunjungScreenState extends ConsumerState<MenuPengunjungScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Tampilan saat menu gagal dimuat atau tabel masih kosong
+  Widget _buildNoMenuState() {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              _loadError ?? 'Belum ada menu.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppTheme.textSecondary),
+            ),
+            const SizedBox(height: 14),
+            OutlinedButton(
+              onPressed: _loadMenusFromSupabase,
+              child: const Text('Muat Ulang'),
+            ),
+          ],
+        ),
       ),
     );
   }

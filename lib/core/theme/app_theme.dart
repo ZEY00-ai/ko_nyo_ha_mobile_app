@@ -57,6 +57,8 @@ class AppTheme {
   static const Color pillBorderRose = Color(0xFFF2D7DC);
   static const Color placeholderWarmStart = Color(0xFFFFEFD9);
   static const Color placeholderWarmEnd = Color(0xFFF7D3CF);
+    /// Latar splash screen (warm off-white)
+  static const Color splashBackground = Color(0xFFFAF8F5);
 
   // =========================================================================
   // 2. KONFIGURASI TEMA TERANG GLOBAL
